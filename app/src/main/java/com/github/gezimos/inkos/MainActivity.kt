@@ -1109,6 +1109,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 长缺失标记：日志里由此定位「长时间待机后解锁」那个窗口，探针的偏移记录都挂在它后面
+        try { com.github.gezimos.inkos.helper.TouchOffsetProbe.onActivityResume() } catch (_: Exception) {}
 
         // --- Home-only E-Ink refresh on resume ---
         try {
@@ -1175,6 +1177,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         cancelPendingAutomation()
         super.onPause()
+        try { com.github.gezimos.inkos.helper.TouchOffsetProbe.onActivityPause() } catch (_: Exception) {}
         try {
             wasInBackground = true
             EditModeHelper.exitEditMode()
@@ -1182,6 +1185,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // 常驻落点探针：只在 rawX-x / rawY-y 超过 1px 时输出，正常情况一行都不打。
+        // 见 helper/TouchOffsetProbe.kt —— 这个异常是偶发的，协作式抓取窗口采不到。
+        try { com.github.gezimos.inkos.helper.TouchOffsetProbe.onTouch(ev, window?.decorView) } catch (_: Exception) {}
         try {
             if (backGesture?.onTouchEvent(ev) == true) return true
         } catch (_: Exception) {}
