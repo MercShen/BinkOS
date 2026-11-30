@@ -276,6 +276,8 @@ object SettingsComposable {
                         Modifier.onPageKeys(
                             onPrevious = { onPageMove(-1) },
                             onNext = { onPageMove(1) }
+                            // 同样不开 arrowsPage：页头翻的是正文那页，而正文里可能有
+                            // SettingsStepper 的 − / + 水平按钮，左右键要留给焦点遍历
                         )
                     } else Modifier
                 )

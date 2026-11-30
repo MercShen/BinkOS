@@ -271,7 +271,12 @@ object OnboardingScreen {
                 modifier = Modifier
                     .fillMaxSize()
                     // 键盘取证：引导页以前只认页底的「返回 / 下一步」，Page 键不认
-                    .onPageKeys(onPrevious = { onboardingPrev() }, onNext = { onboardingNext() })
+                    // 引导步骤是纵向内容，左右键无人使用；侧键发 F1/F2 的机器没有 Page 键
+                    .onPageKeys(
+                        onPrevious = { onboardingPrev() },
+                        onNext = { onboardingNext() },
+                        arrowsPage = true
+                    )
                     .background(bgColor)
                     .inkOsSafeDrawingPadding()
             ) {

@@ -1456,9 +1456,11 @@ fun MultiChoiceSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 纵向清单：左右键翻页（侧键发 F1/F2 的机器没有 Page 键）
                         .onPageKeys(
                             onPrevious = { if (pageIndex > 0) pageIndex-- },
-                            onNext = { if (pageIndex < pageCount - 1) pageIndex++ }
+                            onNext = { if (pageIndex < pageCount - 1) pageIndex++ },
+                            arrowsPage = true
                         )
                         .pointerInput(pageCount) {
                             detectHorizontalDragGestures(

@@ -83,9 +83,11 @@ internal fun WidgetAppListContent(
 
     SubcomposeLayout(Modifier.fillMaxWidth()
         // 键盘取证：这里以前只有横拖，Page 键不认
+        // arrowsPage：纵向应用清单，左右键本来无人使用；侧键发 F1/F2 的机器没有 Page 键
         .onPageKeys(
             onPrevious = { page = (page - 1).coerceAtLeast(0) },
-            onNext = { page = (page + 1).coerceAtMost(gesturePageCount.get() - 1) }
+            onNext = { page = (page + 1).coerceAtMost(gesturePageCount.get() - 1) },
+            arrowsPage = true
         )
         .pointerInput(apps.size, swipeThreshold) {
         var dragX = 0f

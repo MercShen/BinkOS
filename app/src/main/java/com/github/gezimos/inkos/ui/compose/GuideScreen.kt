@@ -147,7 +147,10 @@ object GuideScreen {
                     // 免得键盘用户按一下就丢了正在看的那节。
                     .onPageKeys(
                         onPrevious = { if (category != null && page > 0) page-- },
-                        onNext = { if (category != null && page < totalPages - 1) page++ }
+                        onNext = { if (category != null && page < totalPages - 1) page++ },
+                        // 指南正文是纵向内容，左右键本来无人使用；侧键发 F1/F2 的机器
+                        // 没有 Page 键，只能靠方向键翻页
+                        arrowsPage = true
                     )
                     .background(bgColor)
                     .inkOsSafeDrawingPadding()

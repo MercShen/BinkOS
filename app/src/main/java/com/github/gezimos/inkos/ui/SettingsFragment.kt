@@ -581,7 +581,16 @@ class SettingsFragment : Fragment() {
                             .fillMaxSize()
                             .onSizeChanged { viewportHeightPx.intValue = it.height }
                             // 键盘取证：设置各页以前只有左右长滑一条翻页路，Page 键不认。
-                            .onPageKeys(onPrevious = { pageBy(-1) }, onNext = { pageBy(1) })
+                            .onPageKeys(
+                                onPrevious = { pageBy(-1) },
+                                onNext = { pageBy(1) }
+                                // 这里**不开** arrowsPage：设置页里有 SettingsStepper，它的 − / +
+                                // 是水平排列的可聚焦按钮，键盘用户只能靠左右键在两者之间走。
+                                // 挂 preview 还是 bubble 都救不了：bubble 只让「显式的按键处理器」
+                                // 先拿，而焦点遍历不是按键处理器，左右键照样会被容器吃掉。
+                                // 所以设置页保持只认 Page 键（实测：开 arrowsPage 后按两次 RIGHT
+                                // 会翻到下一页而不是在 − / + 之间移动）。
+                            )
                             .closeOnReverseLongSwipe(
                                 action = com.github.gezimos.inkos.data.Constants.Action.OpenSettings,
                                 prefs = prefs
