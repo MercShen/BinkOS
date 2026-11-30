@@ -77,8 +77,15 @@ pwsh -NoProfile -File ./tools/automate.ps1 -Dest status -Serial $SERIAL -AdbPath
 - 当前导航字段只有Fragment entry name，不含设置内部route或sheet；不能用`currentDestination=mainFragment`证明打开了哪个编辑面板。
 - rejected/cancelled/超时都不是成功；不能为了绕过闸门反复发写操作。
 - UI锚点使用当前语言和真正页面里的文本；比如edit_apps Tab2“Apps per page”、Tab3“Badges and labels”，不能使用旧tab映射。
-- UI树bounds与package仅初筛。截图还要看底部遮罩是否到底、边框是否连续、手柄是否居中、最后一行/翻页条是否裁切。像素抽样必须定位**被测面板**，不能拿背景框或安全线当目标边框。
+- UI树bounds与package仅初筛。截图还要看底部遮罩是否到底、边框是否连续、手柄是否居中、最后一行/翻页条是否裁切——这些都用眼睛看，不要写像素探测器（见下面两条）。
 - 不把截图大小/哈希作为正确性证明。哈希相同只说明没有像素变化；分钟跳变/通知新增也能改变哈希而与目标无关。
+- **精细 UI（焦点块尺寸、圆角、反色、对齐、间距）一律靠人眼看截图判定，不要写像素扫描脚本代替眼睛。**
+  理由（2026-11-30 实测踩实）：自写的"整行深色像素计数 / 最长深色连续段"这类探测器会被图标（黑色菱形、Chrome 蓝圆）、
+  面板边框、编辑模式虚线安全框、占位文本反色等误命中，出现"未按键也报有焦点块""岛宽 705px 高 3px"这种荒唐读数；
+  我因此反复得出错误结论，还有一次把探测阈值调松后差点把假阳性当证据。
+  正确做法：`adb exec-out screencap -p > 名字.png` 每步存一张，用读图工具**看**，汇报时把图贴出来。
+  脚本只用来做**客观计数**类判据（`/proc` 的 utime ticks、logcat 行数、`dumpsys input_method` 的 `mInputShown`），
+  不用来判观感。
 - 不清logcat；保存requestId、当前PID、目标tag和本次结果。没有明确完成日志的调试探针不能只按am start退出码判定。
 - Windows后台读取adb的XML/log必须显式UTF-8；系统代码页可能把◆/中文变成乱码并破坏XML引号。脚本已在父/子进程设置UTF-8，若锚点超时但手工UI树正确，检查编码而不是盲增sleep。
 
@@ -185,10 +192,10 @@ pwsh -NoProfile -File ./tools/automate.ps1 -Dest status -Serial $SERIAL -AdbPath
    - 实现走 `ui/compose/PageFocusEdges.kt`：本页行组件（`SettingsHomeItem` / `SettingsSwitch` / `SettingsSelect` / `SettingsStepper` / `SettingsSelectWithDualColorPreview`）用 `Modifier.pageEdge(isFocused)` 自己登记，注册顺序=视觉顺序；正文根节点**只在没有任何一条被聚焦时**接管 UP→最后一条、DOWN→第一条。页头是独立 ComposeView（焦点不能跨 view 遍历），所以它的 UP 通过 `PageHeader(onMoveToEnd=…)` 转交回正文。
    - **不要用不可见焦点锚点**（试过）：1.dp 的 Box 抢不到焦点，还会顶掉 DOWN 原有的默认初始焦点，把「进页面按 DOWN 聚焦第一条」弄坏。
    - **不要在进页面时主动抢焦点**（试过）：实测**触摸点击本来不会留下任何焦点色块**，无条件抢焦点会让纯触摸设备每次进设置凭空多出一个反色块。现在的机制只响应按键事件，触摸路径完全不变。
-   - 回归断言（看整行反色带，别信 uiautomator 的 `focused`——它对 Compose 虚拟节点不可靠）：① 进设置页未按键 → **无**整行反色条；② `DOWN` → 条在第一条（实测 y134–240）；③ 再 `DOWN` → 条下移一条（y258–364）；④ 重新进页直接 `UP` → 条落在**最后一条**（实测「关于」）；⑤ 触摸点进设置页 → 无条。
+   - 回归断言（**逐张看截图**，别信 uiautomator 的 `focused`——它对 Compose 虚拟节点不可靠）：① 进设置页未按键 → 截图里**没有**任何反色块；② `DOWN` → 反色块在第一条；③ 再 `DOWN` → 块下移一条；④ 重新进页直接 `UP` → 块落在**最后一条**；⑤ 触摸点进设置页 → 无块。每一步存一张图，人眼看图判定。
    - **边界与回环（2026-11-28 重写）**：上下键完全由 `PageFocusEdges` 解释，不交回 Compose 遍历——交回去会落在禁用行上（`clickable(enabled=false)` 的节点在 Compose 里**仍然可聚焦**，`requestFocus()` 不抛异常、焦点真的会停上去，而禁用行是灰的，观感就是"焦点消失了一拍"）。语义：无焦点时 DOWN→第一条、UP→最后一条；已在最后一条继续 DOWN→回环到第一条；已在第一条继续 UP→回环到最后一条；中间行逐条移动。**禁用行不参与遍历**（行组件用 `pageEdge(canFocus = enabled)` 上报）。
    - 回报机制：`pageEdge` 在挂 `focusRequester` 的**同一个节点**上用 `onFocusEvent` 同步回报，不再由调用方传 `isFocused`（第一版那么做，回报滞后且依赖 interactionSource，实测高级页 DOWN 会在「第一条」和「无焦点」之间来回摆、UP 一次跳到最后一条）。
-   - 实测（模拟器，反色条 y 坐标）：高级页 DOWN 126→381→505→629→753→877→1001→回环 126→381→505（跳过禁用行 250，"无焦点"0 次）；第一条按 UP 跳 y1001（最后一条）；更多页第一条按 UP 跳 y825；设置根页 DOWN 133→257→…→1001 逐条。
+   - 实测（模拟器，逐张截图判定）：高级页 DOWN 逐条下移、到底回环到第一条并跳过禁用行；第一条按 UP 落到最后一条；更多页第一条按 UP 同样落到底；设置根页 DOWN 逐条。
 10. **小部件布局编辑模式：键盘不可达，属上游既有边界，已决定暂缓（2026-11-28 核实）**。
     - 不是 fork 引入的退化。分叉点 `4aeb4e9` 的原版 `EditModeHelper.kt`（2805 行）里 `KeyEvent`/`onKeyEvent`/`onPreviewKeyEvent`/`FocusRequester`/`focusable`/`isDpadMode` **全为 0 处**，只有 6 处 `collectIsFocusedAsState()`（视觉高亮，不是按键通路）；当前版本同样只有 5 处 `collectIsFocusedAsState`，我们也没加。
     - 上游键盘模型的实际覆盖面（原版 `NavHelper` 里 DPAD/Direction 命中 30 处）：主页分页、时钟/日期/引言、收藏区、应用抽屉、Tray、Hub、主题预设、颜色编辑器，以及**编辑收藏**（`isEditFavoritesMode`）。**小部件布局编辑不在其中。**
