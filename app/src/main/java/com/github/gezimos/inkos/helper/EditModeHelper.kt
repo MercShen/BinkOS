@@ -57,6 +57,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
@@ -75,6 +80,7 @@ import com.github.gezimos.inkos.data.Prefs
 import com.github.gezimos.inkos.helper.utils.ProfileManager
 import com.github.gezimos.inkos.helper.utils.VibrationHelper
 import com.github.gezimos.inkos.style.SettingsTheme
+import com.github.gezimos.inkos.style.LocalPrefs
 import com.github.gezimos.inkos.style.Theme
 import com.github.gezimos.inkos.style.rememberScreenScale
 import com.github.gezimos.inkos.style.scaled
@@ -2587,6 +2593,38 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
         )
     }
 
+    /**
+     * 编辑面板行的焦点岛，照主页收藏/应用抽屉/小部件选择器行的同一套做法
+     * （长期决策，见 docs/testing-playbook.md 与记忆「贴文字的焦点块不用 pillHighlight」）：
+     * 岛画在行内容节点自己身上——高度 = 该节点实测高度，**不写任何高度常量**；
+     * 左右各扩 8.dp；圆角走 ShapeHelper.getCornerRadius(textIslandsShape, …)。
+     * 别改回整行 pillHighlight：它的 outerVertical 扩展把岛在上下方向撑出 20dp，
+     * 墨水屏上观感就是「药丸太胖」（2026-12-01 Merc 反馈）。
+     */
+    @Composable
+    private fun Modifier.rowFocusIsland(active: Boolean): Modifier {
+        val textColor = Theme.colors.text
+        val density = LocalDensity.current
+        val shape = LocalPrefs.current?.textIslandsShape ?: 0
+        return this
+            .graphicsLayer(clip = false)
+            .drawBehind {
+                if (active) {
+                    val pad = with(density) { 8.dp.toPx() }
+                    drawRoundRect(
+                        color = textColor,
+                        topLeft = Offset(-pad, 0f),
+                        size = Size(size.width + pad * 2f, size.height),
+                        cornerRadius = ShapeHelper.getCornerRadius(
+                            textIslandsShape = shape,
+                            height = size.height,
+                            density = density
+                        )
+                    )
+                }
+            }
+    }
+
     @Composable
     private fun SettingRow(label: String, value: String, onClick: () -> Unit) {
         val interactionSource = remember { MutableInteractionSource() }
@@ -2599,9 +2637,7 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
-                .then(with(SettingsComposable) {
-                    Modifier.pillHighlight(isHighlighted, 6.dp, prefTextColor)
-                })
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -2640,9 +2676,7 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
-                .then(with(SettingsComposable) {
-                    Modifier.pillHighlight(isHighlighted, 6.dp, prefTextColor)
-                })
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -2695,9 +2729,7 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
                 .alpha(if (enabled) 1f else 0.5f)
-                .then(with(SettingsComposable) {
-                    Modifier.pillHighlight(isHighlighted, 6.dp, prefTextColor)
-                })
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     enabled = enabled,
                     interactionSource = interactionSource,
@@ -2744,9 +2776,7 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
-                .then(with(SettingsComposable) {
-                    Modifier.pillHighlight(isHighlighted, 6.dp, prefTextColor)
-                })
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
