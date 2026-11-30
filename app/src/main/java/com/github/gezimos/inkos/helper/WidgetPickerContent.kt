@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -164,8 +165,12 @@ internal fun WidgetAppListContent(
         val header = subcompose("header") {
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // 返回键不参与焦点遍历：键盘用户退出用 BACK 键，触摸点击不受影响。
+                    // 它若留在遍历里，第一次 DOWN 就落在它身上。
                     Image(painterResource(R.drawable.ic_back), backLabel,
-                        Modifier.size(24.dp).clickable { latestBack() })
+                        Modifier.size(24.dp)
+                            .focusProperties { canFocus = false }
+                            .clickable { latestBack() })
                     Spacer(Modifier.width(10.dp))
                     Text(title, style = SettingsTheme.typography.header, fontWeight = FontWeight.Bold,
                         color = Theme.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
