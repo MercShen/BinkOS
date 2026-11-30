@@ -29,6 +29,18 @@
   2. 聚焦后 `delay(40)` 再 `keyboardController.show()`；同一帧 `requestFocus(); show()` 会丢。
   3. `FocusRequester` 必须在函数体里 `remember`，不能放默认参数（实例不稳定 → `requestFocus()` 抛异常被 catch → "点空白没反应"）。
   4. 光标闪烁关闭（`LocalCursorBlinkEnabled = false`）。
+  5. **药丸不画任何焦点色块**（BinkOS 设计原则：触摸路径不出现焦点视觉；墨水屏上
+     「焦点短暂经过搜索框并变色」不可接受，2026-11-30 定）。键盘初始焦点会落到
+     `clickable` 的 Row 自身，由 Row 的 `onFocusEvent` 认出「自己 isFocused」交给宿主
+     `onKeyboardFocus` 转交走；点按聚焦走文本框（弹软键盘），全程零视觉。
+  6. `onKeyboardFocus: (() -> Boolean)?`：Row **自身**被聚焦（=键盘初始焦点落到药丸，点按走文本框
+     不会触发）时同步调用；返回 true 表示宿主已接走这次聚焦。实测（2026-11-30 模拟器）：
+     无焦点时按 DOWN 的初始焦点搜索**不经过任何 preview 按键处理器**，`focusProperties.enter`
+     也不参与——拦截只能挂在这个回调上；转交的 `FocusRequester` 必须目标行内创建并登记，
+     且要 `scope.launch` 错开——同步 `requestFocus` 会成功，但这次 DOWN 自己的遍历
+     会在设好的焦点上**再往下走一格**。
+     **别用 Row 上 `canFocus=false`**：实测两头都坏——初始焦点搜索照样进组落到文本框
+     （DOWN 弹软键盘），点按的 `requestFocus()` 反而静默失效（弹不出键盘）。
 
 ## 唯一实现
 

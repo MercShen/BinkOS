@@ -138,6 +138,26 @@ pwsh -NoProfile -File ./tools/automate.ps1 -Dest status -Serial $SERIAL -AdbPath
 
 **必测边界：应用列表只剩一页。** 在应用列表搜索框里过滤到只剩 1 个应用（如 `Maps`）、或设备上带小部件的应用本来就少，列表 `pageCount == 1`，`PagedNavRow` 不发射节点；此处曾崩在 `WidgetPickerContent.kt` 的 `subcompose("footer").single()`。验收以“搜索到单页仍能选中应用”为准，不只验收多页翻页。Bink OS issue #2 即此场景。
 
+**选应用 sheet 的键盘焦点通路（2026-11-30 实测重写）**：
+
+- 设计原则：**搜索药丸不画任何焦点色块**（触摸路径不出现焦点视觉；墨水屏上「焦点短暂经过
+  并变色」不可接受）。打开 sheet 后**第一次 DOWN 直接把焦点岛落在当前页首行**，药丸全程
+  零视觉、软键盘不弹。机理：无焦点时 Compose 的初始焦点搜索拿几何上第一个可聚焦节点
+  （药丸的 Row，`clickable` 自带可聚焦），这条搜索**不经过任何 preview 按键处理器**
+  （旧注释「preview 收得到」只对焦点已在子树内的按键成立）；`focusProperties.enter` 实测
+  不参与初始焦点搜索；本 Compose（1.10.4）没有 `defaultFocusRequester`/`traversalBefore`。
+  落地方式是药丸 Row 的 `onFocusEvent` 认出「自己 isFocused」后经 `onKeyboardFocus` 把焦点
+  转交给首行登记的 `FocusRequester`（行内创建、`scope.launch` 错开——同步调会被这次 DOWN
+  自己的遍历再往下带一格）。**Row 上 `canFocus=false` 是死路**：实测初始焦点照样进组落到
+  文本框（DOWN 弹软键盘），点按的 `requestFocus()` 反而静默失效。
+- 点按药丸：光标 + 软键盘（`dumpsys input_method` 的 `mInputShown=true`），**无任何色块**。
+  文本框持焦后 DOWN 被单行文本框吃掉属正常 TextField 语义；键盘用户不需要进药丸（打字即搜索）。
+- 回归断言（**逐张看截图**，别信 uiautomator 的 `focused`）：① 开 sheet 按一次 DOWN → 岛在首行、
+  药丸零视觉、`mInputShown=false`；② 再 DOWN → 岛下移一条；③ 首行按 UP → 回环到末页末条；
+  ④ 点药丸 → 光标 + IME、无块；⑤ 行焦点下逐键 `chrome`（keyevent 31,36,46,43,41,33）→
+  过滤到 Chrome 且岛跟到该行；⑥ DEL 删尾一个字符；⑦ CENTER 激活进二级列表；
+  ⑧ 过滤到只剩 1 条不崩、footer 翻页条消失。
+
 ### 卡片/页码
 
 - shortcuticon/badgeindicator的dest是**预览**：预选当前配置、空onSelect回调不保存；点击只改选择器局部选中态。

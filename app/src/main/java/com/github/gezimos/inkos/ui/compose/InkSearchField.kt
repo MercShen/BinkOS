@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalCursorBlinkEnabled
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -64,6 +65,12 @@ import kotlinx.coroutines.delay
  *    `remember { FocusRequester() }` 会拿到不稳定实例，requestFocus() 抛
  *    IllegalStateException 被 catch 吞掉 —— 现象是"点空白处没反应"。
  * 4. 光标闪烁关闭：墨水屏上闪烁只会留残影。
+ * 5. **药丸不画任何焦点色块**（BinkOS 设计原则：触摸路径不出现焦点视觉；墨水屏上
+ *    「焦点短暂经过并变色」不可接受）。键盘初始焦点会落到 clickable 的 Row 自身，
+ *    由 onFocusEvent 认出「自己 isFocused」交给宿主 onKeyboardFocus 转交走；药丸全程
+ *    零视觉变化。点按聚焦走 internalFocusRequester.requestFocus()，弹软键盘，正常编辑。
+ *    实测（2026-11-30 模拟器）：Row 上挂 canFocus=false 两头都坏——初始焦点搜索照样
+ *    进组落到文本框（DOWN 弹软键盘），点按的 requestFocus 反而静默失效。别再用那条路。
  */
 @Composable
 fun InkSearchField(
@@ -76,7 +83,15 @@ fun InkSearchField(
     imeAction: ImeAction = ImeAction.Search,
     onSearch: (() -> Unit)? = null,
     onTap: (() -> Unit)? = null,
-    onFocusedChange: ((Boolean) -> Unit)? = null
+    onFocusedChange: ((Boolean) -> Unit)? = null,
+    /**
+     * 键盘遍历把「初始焦点」落到药丸 Row 自身时被同步调用（点按聚焦走文本框，不会触发）。
+     * 宿主应把焦点转交给真正的目标（返回 true）；药丸自己不画任何焦点视觉。
+     * 实测（2026-11-30 模拟器）：无焦点时按 DOWN 的初始焦点搜索**不经过任何 preview 处理器**，
+     * 拦截只能挂在这里；转交必须 scope.launch——同步 requestFocus 会成功，但这次 DOWN 自己的
+     * 遍历会在设好的焦点上再往下走一格。
+     */
+    onKeyboardFocus: (() -> Boolean)? = null
 ) {
     val screenScale = rememberScreenScale()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -100,6 +115,7 @@ fun InkSearchField(
     }
 
     val textColor = Theme.colors.text
+    val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
     val basicTextStyle = TextStyle(
         color = textColor,
         fontSize = fontSize,
@@ -116,11 +132,9 @@ fun InkSearchField(
                     bottom = 10.dp.scaled(screenScale)
                 )
                 .height(48.dp.scaled(screenScale))
-                .border(
-                    1.5.dp,
-                    textColor,
-                    androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
-                )
+                .border(1.5.dp, textColor, pillShape)
+                // Row 自身被聚焦 = 键盘初始焦点落到药丸，交宿主转交走；药丸不画任何焦点视觉。
+                .onFocusEvent { state -> if (state.isFocused) onKeyboardFocus?.invoke() }
                 .clickable(
                     indication = null,
                     interactionSource = interactionSource

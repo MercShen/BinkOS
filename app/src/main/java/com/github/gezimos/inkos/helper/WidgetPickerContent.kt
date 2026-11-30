@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
@@ -52,6 +53,7 @@ import com.github.gezimos.inkos.style.rememberScreenScale
 import com.github.gezimos.inkos.style.scaled
 import com.github.gezimos.inkos.ui.compose.SettingsComposable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -96,16 +98,21 @@ internal fun WidgetAppListContent(
     /** (序号, 目标行) —— 序号保证同一条目标行连续翻页两次也各触发一次。 */
     var focusRequest by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var focusSeq by remember { mutableIntStateOf(0) }
-    // 「第一次 DOWN 就落到列表首条」仍未实现。三条路都试过：
-    //  1) 改状态 + 行的 LaunchedEffect 里 requestFocus() —— 对已组合好的行不落地（翻页时是新组合才成功）；
-    //  2) 把 FocusRequester 提到面板层、在按键处理器里同步 requestFocus() —— 同样不落地，
-    //     而行在 subcompose 子组合里，从外面请求本就不生效；
-    //  3) traversalBefore 声明首行排在页头/搜索框之前 —— 这个 Compose 版本没有该 API。
-    // 拦 DOWN 更糟（吞键但焦点不落地），所以这里不留拦截代码。
-    // 剩下的正解方向是遍历顺序：要么让行离开 subcompose 槽位，要么用 defaultFocusRequester
-    // 一类的默认焦点 API（需先确认版本可用）。搜索框那条路已经被「打字即搜索」绕开了。
+    // 「第一次 DOWN 进列表首条」已实现（2026-11-30 模拟器实测）。机理：
+    // 无焦点时按 DOWN，Compose 的初始焦点搜索直接拿几何上第一个可聚焦节点（药丸的 Row，
+    // clickable 自带可聚焦），而且这条搜索**不经过任何 preview 按键处理器**——
+    // 旧注释说「preview 收得到」，那只对焦点已在子树内的按键成立，当年拦 DOWN 不落地是选错了拦截点。
+    // 现在由药丸 Row 的 onFocusEvent 认出「自己 isFocused」（=初始焦点落到药丸），
+    // 走 onKeyboardFocus 把焦点转交给当前页首行：requester 必须行内创建（行的
+    // DisposableEffect 登记进 rowRequesters），行外提升的实例绑不上 subcompose 节点。
+    // 本 Compose（1.10.4）没有 defaultFocusRequester/traversalBefore，实测 focusProperties.enter
+    // 也不参与初始焦点搜索，别再往那两个方向试。
     /** 搜索框是否持有焦点：它拿着焦点时，可打印键要交回它自己处理（正常编辑）。 */
     var searchHasFocus by remember { mutableStateOf(false) }
+    /** packageName → 行自己的 FocusRequester：行在组合时登记、dispose 时摘除。
+     *  搜索框的 onKeyboardFocus 转交靠它找到「当前页首条」，把第一次 DOWN 直接送进行里。 */
+    val rowRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
+    val scope = rememberCoroutineScope()
     val emptyLabel = stringResource(R.string.widget_no_matching_app)
     val title = stringResource(R.string.choose_app)
     val searchPlaceholder = stringResource(R.string.search_placeholder)
@@ -141,12 +148,8 @@ internal fun WidgetAppListContent(
                 focusedRow = -1
                 true
             } else false
-            // 注意这里**不再拦 DOWN**。
-            // 试过两种抢焦点的写法都不落地：改状态后在行的 LaunchedEffect 里 requestFocus()
-            // 对已组合好的行失败；把 FocusRequester 提到面板层、在按键处理器里同步
-            // requestFocus() 也一样失败（行在 subcompose 子组合里，从外面请求不生效）。
-            // 「第一次 DOWN 进列表」的真正解法是遍历顺序（见下面 traversalBefore），
-            // 拦按键只会把键吞掉却不落地，比原来的三下更糟。
+            // DOWN 不在这里拦：无焦点时按键根本到不了这个 preview（机理见 rowRequesters 上方注释），
+            // 第一次 DOWN 由搜索框的 onKeyboardFocus 把初始焦点转交给首行。
         }
         .pointerInput(apps.size, swipeThreshold) {
         var dragX = 0f
@@ -181,6 +184,20 @@ internal fun WidgetAppListContent(
                     placeholder = searchPlaceholder,
                     fontSize = textStyle.fontSize,
                     fontFamily = textStyle.fontFamily,
+                    // 第一次 DOWN 的初始焦点落到药丸 Row → 转交当前页首行（requester 行内登记）。
+                    // 必须 scope.launch：同步 requestFocus 实测会成功，但随后这次 DOWN 自己的
+                    // 初始焦点遍历会在我们设好的焦点上**再往下走一格**（岛落到 row 1）。
+                    // launch 让遍历先跑完，下一帧再把焦点摆到 row 0；药丸全程零视觉，
+                    // 中间那一帧的不可见中转在墨水屏上等价于「搜索框不可选中」。
+                    // 没有行可交（过滤到空列表）时返回 false：焦点留在药丸（无视觉，输入仍可达）。
+                    onKeyboardFocus = {
+                        val per = gesturePerPage.get().coerceAtLeast(1)
+                        val req = apps.drop(page * per).firstOrNull()?.packageName?.let { rowRequesters[it] }
+                        if (req != null) {
+                            scope.launch { req.requestFocus() }
+                            true
+                        } else false
+                    },
                     // 搜索框自己有焦点时，可打印键交回它处理（正常编辑）
                     onFocusedChange = { searchHasFocus = it }
                 )
@@ -253,6 +270,7 @@ internal fun WidgetAppListContent(
                             style = textStyle,
                             rowIndex = rowIndex,
                             focusRequest = focusRequest,
+                            rowRequesters = rowRequesters,
                             onFocused = { idx -> focusedRow = idx },
                             onSelect = { latestSelection(app) }
                         )
@@ -296,6 +314,7 @@ private fun WidgetAppRowAsync(
     style: androidx.compose.ui.text.TextStyle,
     rowIndex: Int,
     focusRequest: Pair<Int, Int>?,
+    rowRequesters: MutableMap<String, FocusRequester>,
     onFocused: (Int) -> Unit,
     onSelect: () -> Unit
 ) {
@@ -314,6 +333,11 @@ private fun WidgetAppRowAsync(
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    // 登记给搜索框的 onKeyboardFocus 转交：只有行自己创建的 requester 才对外有效（外部创建的绑不上）。
+    DisposableEffect(app.packageName, requester) {
+        rowRequesters[app.packageName] = requester
+        onDispose { if (rowRequesters[app.packageName] === requester) rowRequesters.remove(app.packageName) }
+    }
     val inverse = Theme.colors.background
     val textColor = Theme.colors.text
     val density = LocalDensity.current
