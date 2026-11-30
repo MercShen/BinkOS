@@ -118,6 +118,13 @@
     <string name="extra_features">Extras</string>
     <string name="eink_refresh_section">E-ink Refresh</string>
     <string name="keys_section">Keys</string>
+    <string name="page_keys_title">Page Keys</string>
+    <string name="page_keys_value">Set</string>
+    <string name="page_keys_up">Previous Page</string>
+    <string name="page_keys_down">Next Page</string>
+    <string name="page_keys_add">Add Key</string>
+    <string name="page_keys_remove_confirm">Press again to remove %1$s</string>
+    <string name="desc_page_key_reset">Clear all custom keys</string>
     <string name="icons_buttons">Icons &amp; Buttons</string>
     <string name="text_islands_section">Text Islands</string>
     <string name="system_section">System</string>
@@ -363,7 +370,6 @@
     <string name="page_key_blocked">%1$s is an activation or back key — using it for paging would break the interface.</string>
     <string name="page_key_confirm_shared">%1$s already has another job. Press it again to confirm.</string>
     <string name="page_key_reset">Reset page keys</string>
-    <string name="desc_page_key_reset">Back to Page Up and Page Down only</string>
     <string name="page_key_none">None</string>
     <string name="page_key_more">%1$s (+%2$d more)</string>
     <string name="page_key_page_up">Page Up</string>

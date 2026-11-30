@@ -118,6 +118,13 @@
  <string name="extra_features">更多功能</string>
  <string name="eink_refresh_section">墨水屏刷新</string>
  <string name="keys_section">按键自定义</string>
+ <string name="page_keys_title">翻页按键</string>
+ <string name="page_keys_value">设置</string>
+ <string name="page_keys_up">上翻页</string>
+ <string name="page_keys_down">下翻页</string>
+ <string name="page_keys_add">添加按键</string>
+ <string name="page_keys_remove_confirm">再按一次移除「%1$s」</string>
+ <string name="desc_page_key_reset">清除所有自定义按键</string>
  <string name="icons_buttons">图标与按钮</string>
  <string name="text_islands_section">文字岛</string>
  <string name="system_section">系统</string>
@@ -363,7 +370,6 @@
  <string name="page_key_blocked">「%1$s」是激活键或返回键，绑成翻页会让界面按不动。</string>
  <string name="page_key_confirm_shared">「%1$s」目前还有别的用途，再按一次确认改绑。</string>
  <string name="page_key_reset">恢复默认翻页键</string>
- <string name="desc_page_key_reset">只保留 Page Up 与 Page Down</string>
  <string name="page_key_none">无</string>
  <string name="page_key_more">%1$s（另有 %2$d 个）</string>
  <string name="page_key_page_up">Page Up</string>

@@ -946,6 +946,9 @@ class SettingsFragment : Fragment() {
     private fun ExtrasContent(fontSize: TextUnit) {
         val titleFontSize = if (fontSize.isSpecified) (fontSize.value * 1.5).sp else fontSize
         val uiState by viewModel.homeUiState.collectAsState()
+        // 翻页键面板要读活状态（面板内增删立刻反映），collectAsState 只能在组合上下文里调，
+        // 所以在这里建一份 State 传进去，onClick 里不能再调。
+        val homeUiStateForSheet = viewModel.homeUiState.collectAsState()
         var showRefreshAnimationDemo by remember { mutableStateOf(false) }
         var showSmartRefreshGuide by remember { mutableStateOf(false) }
         val isMuditaDevice = remember { EinkHelper.isMuditaKompakt() }
@@ -1087,45 +1090,27 @@ class SettingsFragment : Fragment() {
             )
             // 自定义翻页键（上游 issue #125）：侧键映射成其它 keycode 的机型用它自救。
             // 追加式绑定 + 黑名单 + 冲突二次确认 + 恢复默认，绑坏的可能性已经被挡在外面。
+            // 合并入口（Merc 2026-11-30 定）：上/下一页不再各占一行，也不在行上显示当前绑定，
+            // 值列只显示「设置」；两个方向的增删都在弹出的面板里做。
+            // 内置 Page Up / Page Down 由路由层硬编码兜底，界面不展示也不可移除。
             SettingsSelect(
-                title = stringResource(R.string.page_up_key),
-                option = com.github.gezimos.inkos.helper.PageKeyLabels.summary(
-                    requireContext(), uiState.pageUpKeys
-                ),
+                title = stringResource(R.string.page_keys_title),
+                option = stringResource(R.string.page_keys_value),
                 fontSize = titleFontSize,
                 description = stringResource(R.string.desc_page_keys),
                 onClick = {
-                    dialogBuilder.showPageKeyCapture(
-                        upDirection = true,
-                        currentCodes = uiState.pageUpKeys,
-                        otherDirectionCodes = uiState.pageDownKeys,
-                        onPick = { code -> viewModel.addPageUpKey(code) }
+                    dialogBuilder.showPageKeysSheet(
+                        // 传 State 而不是快照：面板内增删要立刻反映到列表
+                        uiState = homeUiStateForSheet,
+                        onAdd = { up, code ->
+                            if (up) viewModel.addPageUpKey(code) else viewModel.addPageDownKey(code)
+                        },
+                        onRemove = { up, code ->
+                            if (up) viewModel.removePageUpKey(code) else viewModel.removePageDownKey(code)
+                        },
+                        onReset = { viewModel.resetPageKeys() }
                     )
                 }
-            )
-            SettingsSelect(
-                title = stringResource(R.string.page_down_key),
-                option = com.github.gezimos.inkos.helper.PageKeyLabels.summary(
-                    requireContext(), uiState.pageDownKeys
-                ),
-                fontSize = titleFontSize,
-                description = stringResource(R.string.desc_page_keys),
-                onClick = {
-                    dialogBuilder.showPageKeyCapture(
-                        upDirection = false,
-                        currentCodes = uiState.pageDownKeys,
-                        otherDirectionCodes = uiState.pageUpKeys,
-                        onPick = { code -> viewModel.addPageDownKey(code) }
-                    )
-                }
-            )
-            // 恢复默认单独成行：捕获面板要吞掉所有按键，面板里放个需要方向键选中的按钮
-            // 只会互相抢焦点（实测第一颗键还会被丢掉）。
-            SettingsHomeItem(
-                title = stringResource(R.string.page_key_reset),
-                description = stringResource(R.string.desc_page_key_reset),
-                titleFontSize = titleFontSize,
-                onClick = { viewModel.resetPageKeys() }
             )
         }
     }

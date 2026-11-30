@@ -2780,6 +2780,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _homeUiState.value = _homeUiState.value.copy(pageDownKeys = next)
     }
 
+    /**
+     * 移除一颗**自定义**翻页键。内置的 Page Up / Page Down 一律拒绝：
+     * 路由层 [com.github.gezimos.inkos.helper.PageKeyRouter.resolve] 本来就硬编码它们优先，
+     * 界面也不展示它们（用户不需要知道兜底键的存在），这里再挡一层，
+     * 保证任何调用方都删不掉兜底键。
+     */
+    fun removePageUpKey(keyCode: Int) {
+        if (keyCode in com.github.gezimos.inkos.helper.PageKeyRouter.defaultUpKeys) return
+        val next = prefs.pageUpKeys - keyCode
+        prefs.pageUpKeys = next
+        _homeUiState.value = _homeUiState.value.copy(pageUpKeys = next)
+    }
+
+    fun removePageDownKey(keyCode: Int) {
+        if (keyCode in com.github.gezimos.inkos.helper.PageKeyRouter.defaultDownKeys) return
+        val next = prefs.pageDownKeys - keyCode
+        prefs.pageDownKeys = next
+        _homeUiState.value = _homeUiState.value.copy(pageDownKeys = next)
+    }
+
     fun resetPageKeys() {
         prefs.pageUpKeys = com.github.gezimos.inkos.helper.PageKeyRouter.defaultUpKeys
         prefs.pageDownKeys = com.github.gezimos.inkos.helper.PageKeyRouter.defaultDownKeys
