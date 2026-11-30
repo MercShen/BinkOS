@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -103,12 +104,20 @@ internal fun WidgetAppListContent(
             onNext = { page = (page + 1).coerceAtMost(gesturePageCount.get() - 1) },
             arrowsPage = true
         )
-        // 边缘翻页挂在**行所在的那个 Column** 上，用 bubble（onKeyEvent）。
-        // 为什么不挂外层：SubcomposeLayout 的 subcompose("rows") 是独立子组合，
-        // 外层 modifier 的 bubble 不在行的祖先链上，实测完全收不到键（preview 收得到，
-        // 所以左右翻页挂外层是有效的）。
-        // 为什么用 bubble 而不是 preview：页内逐行移动是 Compose 的焦点遍历，它不是按键
-        // 处理器，preview 层无条件消费就会把正常逐行选择整条堵死；这里只在页边返回 true。
+        // 第一次 DOWN 就要落到列表第一条。
+        // 不这么做的话：焦点为空时第一下 DOWN 会被 Compose 的初始焦点规则给页头返回键，
+        // 第二下落到搜索框，第三下才进列表（实测如此）。挂 preview 是因为它必须走在遍历之前；
+        // 只在这一个条件下消费，其余情况一律放行，所以不会破坏页头/搜索框的正常可达性
+        // ——从第一条按 UP 仍然能回到搜索框。
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (event.key.nativeKeyCode != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return@onPreviewKeyEvent false
+            if (focusedRow >= 0 || apps.isEmpty()) return@onPreviewKeyEvent false
+            focusSeq += 1
+            focusRequest = focusSeq to 0
+            focusedRow = 0
+            true
+        }
         .pointerInput(apps.size, swipeThreshold) {
         var dragX = 0f
         detectDragGestures(
@@ -154,28 +163,43 @@ internal fun WidgetAppListContent(
             if (apps.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(emptyLabel, style = textStyle, color = Theme.colors.text.copy(alpha = 0.6f))
             } else Column(Modifier.fillMaxWidth()
-                // 边缘翻页：焦点在本页最后一条再按 DOWN → 下一页并把焦点放到新页首条；
-                // 在本页首条再按 UP → 上一页并把焦点放到上一页末条。只在页边消费，其余交回遍历。
+                // 边缘翻页 + 跨页回环，挂在**行所在的那个 Column** 上、用 bubble（onKeyEvent）。
+                // 为什么不挂外层：SubcomposeLayout 的 subcompose("rows") 是独立子组合，外层
+                // modifier 的 bubble 不在行的祖先链上，实测完全收不到键（preview 收得到，
+                // 所以"第一次 DOWN 进列表"和左右翻页都挂外层）。
+                // 为什么用 bubble 而不是 preview：页内逐行移动是 Compose 的焦点遍历，它不是
+                // 按键处理器，preview 无条件消费就会把正常逐行选择整条堵死；这里只在页边消费。
+                // 到最后一页最后一条再按下 → 回第 0 页首条；在第 0 页首条再按上 → 去最后一页末条。
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                     val per = gesturePerPage.get().coerceAtLeast(1)
                     val pageCount = gesturePageCount.get().coerceAtLeast(1)
+                    fun rowsOn(pageIndex: Int) = (apps.size - pageIndex * per).coerceIn(0, per)
+                    fun lastPage() = pageCount - 1
                     when (event.key.nativeKeyCode) {
                         android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            val rowsOnCurrent = (apps.size - page * per).coerceIn(0, per)
-                            if (focusedRow >= rowsOnCurrent - 1 && page < pageCount - 1) {
-                                page += 1
+                            if (focusedRow >= rowsOn(page) - 1) {
                                 focusSeq += 1
-                                focusRequest = focusSeq to 0
+                                if (page < lastPage()) {
+                                    page += 1
+                                    focusRequest = focusSeq to 0
+                                } else {
+                                    page = 0
+                                    focusRequest = focusSeq to 0
+                                }
                                 focusedRow = 0
                                 true
                             } else false
                         }
                         android.view.KeyEvent.KEYCODE_DPAD_UP -> {
-                            if (focusedRow <= 0 && page > 0) {
-                                page -= 1
+                            if (focusedRow <= 0) {
                                 focusSeq += 1
-                                val prevRows = (apps.size - page * per).coerceIn(0, per)
+                                if (page > 0) {
+                                    page -= 1
+                                } else {
+                                    page = lastPage()
+                                }
+                                val prevRows = rowsOn(page)
                                 focusRequest = focusSeq to (prevRows - 1)
                                 focusedRow = prevRows - 1
                                 true
@@ -269,17 +293,30 @@ private fun WidgetAppRowAsync(
             .height(height)
             .padding(horizontal = 16.dp)
             .focusRequester(requester)
-            .then(with(SettingsComposable) { Modifier.pillHighlight(isFocused, 6.dp, textColor) })
             .clickable(interactionSource = interactionSource, indication = null, onClick = onSelect),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { image?.let { Image(it, null, Modifier.fillMaxSize()) } }
         Spacer(Modifier.width(12.dp))
-        Text(
-            app.appLabel, style = style,
-            color = if (isFocused) inverse else textColor,
-            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
+        Box(Modifier.weight(1f)) {
+            Text(
+                app.appLabel, style = style,
+                color = if (isFocused) inverse else textColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // 焦点岛贴着文字，不铺满整行。整行版实测是 141×733 px，粗到像选中了半屏；
+                // 主页收藏的焦点岛就是文字尺寸，这里向它看齐。
+                // inset 与 outerVertical 配平后块高 = 文字高，outerHorizontal 给左右各留一点。
+                modifier = with(SettingsComposable) {
+                    Modifier.pillHighlight(
+                        isHighlighted = isFocused,
+                        inset = 4.dp,
+                        color = textColor,
+                        outerHorizontal = 8.dp,
+                        outerVertical = 4.dp
+                    )
+                }
+            )
+        }
         Text(
             "${app.widgets.size}", style = style,
             // 数字本来比标签淡（0.5），反色时也要保持"次要"层级，否则翻页时数字会抢焦点
@@ -319,12 +356,23 @@ internal fun WidgetListContent(app: AppWidgetHelper.WidgetApp, appWidgetHelper: 
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .then(with(SettingsComposable) { Modifier.pillHighlight(rowFocused, 6.dp, rowTextColor) })
                             .clickable(interactionSource = rowInteraction, indication = null) { onWidgetPicked(provider) }
                             .padding(vertical = 8.dp)
                     ) {
-                        Text(label, style = SettingsTheme.typography.header, fontWeight = FontWeight.Medium,
-                            color = if (rowFocused) rowInverse else rowTextColor)
+                        Box {
+                            Text(label, style = SettingsTheme.typography.header, fontWeight = FontWeight.Medium,
+                                color = if (rowFocused) rowInverse else rowTextColor,
+                                // 同应用列表：焦点岛贴文字，不铺满整行
+                                modifier = with(SettingsComposable) {
+                                    Modifier.pillHighlight(
+                                        isHighlighted = rowFocused,
+                                        inset = 4.dp,
+                                        color = rowTextColor,
+                                        outerHorizontal = 8.dp,
+                                        outerVertical = 4.dp
+                                    )
+                                })
+                        }
                         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                             preview?.let { Image(it, label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
                         }
