@@ -626,11 +626,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (isOnboarding()) {
-            // 首启引导期间只放行 BACK：引导页自己有 BackHandler -> onboardingPrev()，
-            // 第 0 页它会拦住，不会把用户踢出桌面。其余按键（MENU / ESCAPE / HOME /
+            // 首启引导期间只放行 BACK/ESC：引导页自己有 BackHandler -> onboardingPrev()，
+            // 第 0 页它会拦住，不会把用户踢出桌面。其余按键（MENU / HOME /
             // 音量）继续吞掉，免得在引导中途被当成桌面快捷键用掉。
             // 以前这里是无条件 return true，连 BACK 都吃——键盘用户进了引导就退不出去，
             // 只能靠 D-pad 走到「返回」按钮。
+            if (keyCode == KeyEvent.KEYCODE_ESCAPE) { escapeAsBack(); return true }
             return keyCode == KeyEvent.KEYCODE_BACK && super.onKeyDown(keyCode, event)
         }
         return when (keyCode) {
@@ -647,7 +648,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             KeyEvent.KEYCODE_ESCAPE -> {
-                backToHomeScreen()
+                // ESC = 系统 BACK（2026-11-30 Merc 定案，逐级返回）：子页退一级、桌面根不动作。
+                // 上游「一键跳回桌面」语义退役，跳桌面仍归 HOME 键。sheet 窗口收不到
+                // Activity 的 onKeyDown，那边由 ComposeBottomSheet 的 decor 监听做同款。
+                escapeAsBack()
                 true
             }
 
@@ -807,6 +811,21 @@ class MainActivity : AppCompatActivity() {
             navController.popBackStack(R.id.mainFragment, false)
             navController.navigate(R.id.simpleTrayFragment)
         } catch (_: Exception) {}
+    }
+
+    /**
+     * ESC 的系统 BACK 等价物（2026-11-30 定案）：软键盘在挡前面时先收键盘
+     * （与系统 BACK 的 IME 优先一致），否则走 onBackPressedDispatcher——
+     * 逐级返回：sheet 关一层、子页退一级、桌面根不动作（launcher 不退出）。
+     */
+    private fun escapeAsBack() {
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+            as? android.view.inputmethod.InputMethodManager
+        if (imm?.isAcceptingText == true) {
+            try { imm.hideSoftInputFromWindow(window.decorView.windowToken, 0) } catch (_: Exception) {}
+        } else {
+            onBackPressedDispatcher.onBackPressed()
+        }
     }
 
     private fun backToHomeScreen() {

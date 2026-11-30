@@ -345,6 +345,30 @@ class ComposeBottomSheetHost(private val activity: Activity) {
                                             dialogWindow.hideNavBarOnWindow()
                                             try { hideNavigationBar(activity) } catch (_: Exception) {}
                                         }
+                                        // ESC = 系统 BACK（2026-11-30 定案）。sheet 是独立弹窗窗口，
+                                        // Activity 的 onKeyDown 收不到这里的按键；挂在 decor 的
+                                        // OnKeyListener 上是因为它先于内容树分发，子树里没有焦点节点
+                                        // 时也照样收键（widget 选择器实测：无焦点时按键根本不进内容
+                                        // 树的 preview 链）。IME 在挡前面时先收键盘，否则关这一层 sheet。
+                                        dialogWindow.decorView.setOnKeyListener { _, keyCode, ev ->
+                                            if (ev.action == android.view.KeyEvent.ACTION_DOWN &&
+                                                keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+                                            ) {
+                                                val imm = activity.getSystemService(
+                                                    android.content.Context.INPUT_METHOD_SERVICE
+                                                ) as? android.view.inputmethod.InputMethodManager
+                                                if (imm?.isAcceptingText == true) {
+                                                    try {
+                                                        imm.hideSoftInputFromWindow(
+                                                            dialogWindow.decorView.windowToken, 0
+                                                        )
+                                                    } catch (_: Exception) {}
+                                                } else {
+                                                    open = false
+                                                }
+                                                true
+                                            } else false
+                                        }
                                     }
                                     val listener = object : View.OnAttachStateChangeListener {
                                         override fun onViewAttachedToWindow(v: View) { configureDialogWindow(v) }

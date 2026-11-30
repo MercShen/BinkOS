@@ -296,7 +296,7 @@ message是需二次解析的JSON字符串：
 | language | 应用内语言：`system` 或 tag（`en` / `zh-CN`）；读的是应用自管偏好，不是系统 LocaleManager |
 | sheetOpen | Boolean：是否还有底部面板显示或在排队显示。导航 dest 只回 `dispatched`，**上一层 sheet 还盖着时按键会打在 sheet 上**，这个字段用来判定目标画面是否真的可见 |
 | zoneEditor | Boolean：短滑区域编辑器是否打开（它是挂在 decorView 上的覆盖层，`currentDestination` 看不出来） |
-| onboarding | Boolean：当前是否在首启引导页。为 true 时 `onKeyDown` 会吞掉**所有**按键（BACK/ESC/音量都到不了系统），别把「按键没反应」当成键位缺失 |
+| onboarding | Boolean：当前是否在首启引导页。为 true 时 `onKeyDown` 只放行 BACK/ESC（其余 MENU/HOME/音量吞掉），别把「按键没反应」当成键位缺失 |
 | windowFocus | Boolean：本 Activity 是否持有窗口焦点。为 false 说明按键被系统弹窗/其它 App 吃掉，此时任何按键结论都无效 |
 | volumeKeys | Boolean：「音量键翻页」偏好的实际值（与 `volume_keys_on/off` 配对使用） |
 | pageUpKeys / pageDownKeys | **keycode 数组**：自定义翻页键的当前绑定（默认 `[92]` / `[93]`，即 PAGE_UP/PAGE_DOWN）。脚本要验「某颗键是否已绑上/是否真的翻页」，读这两个字段比猜界面可靠 |
@@ -333,7 +333,7 @@ message是需二次解析的JSON字符串：
 |---|---|---|
 | `19/20/21/22/23` | DPAD_UP/DOWN/LEFT/RIGHT/CENTER | 应用内 zone 模型的主键 |
 | `66` / `23` | ENTER / DPAD_CENTER | 激活 |
-| `4` / `111` | BACK / ESC | BACK 走 `OnBackPressedDispatcher`；ESC 走 `MainActivity.onKeyDown` 回主页 |
+| `4` / `111` | BACK / ESC | 两者语义等价（2026-11-30 定案）：先收软键盘，再走 `OnBackPressedDispatcher` 逐级返回；ESC 在 sheet 窗口由 `ComposeBottomSheet` 的 decor 监听同款处理，桌面根不动作 |
 | `82` | MENU | 开应用抽屉（仅 mainFragment） |
 | `3` | **HOME**，不是数字 3 | 数字键要写 `KEYCODE_` 名或用正确码位 |
 | `1` | **CALL**，不是数字 1 | 同上 |
