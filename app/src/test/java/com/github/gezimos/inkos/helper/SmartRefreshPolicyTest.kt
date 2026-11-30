@@ -121,4 +121,32 @@ class SmartRefreshPolicyTest {
             SmartRefreshPolicy.interactionBaseline(true, before = fast, baseline = SmartRefreshPolicy.UNKNOWN)
         )
     }
+
+    // ---------- 交互结束时的写回守卫（用户在 e-ink 中心手动改过就不能覆盖） ----------
+
+    @Test fun interactionRestoreWritesBaselineWhenStillOurs() {
+        // 当前值就是我们期望的基线：正常写回基线
+        assertEquals(regal, SmartRefreshPolicy.interactionRestoreTarget(regal, regal, extreme))
+        // 当前值是我们交互期间写的极速：也要写回基线，否则本包一直停在极速
+        assertEquals(regal, SmartRefreshPolicy.interactionRestoreTarget(extreme, regal, extreme))
+    }
+
+    @Test fun interactionRestoreRefusesToOverwriteUserChoice() {
+        // 用户在厂商菜单里把本包改成 Fast：这不是我们写的值，不能覆盖
+        assertNull(SmartRefreshPolicy.interactionRestoreTarget(fast, regal, extreme))
+        assertNull(SmartRefreshPolicy.interactionRestoreTarget(hd256, regal, extreme))
+    }
+
+    @Test fun interactionRestoreStaysQuietWhenCurrentUnreadable() {
+        // 读不到当前值时宁可不动：此刻它很可能已经被用户改过
+        assertNull(SmartRefreshPolicy.interactionRestoreTarget(null, regal, extreme))
+    }
+
+    @Test fun interactionRestoreNeverWritesSomethingElse() {
+        // 这条守卫只可能返回「基线」或「不动」，不会返回第三个值
+        for (current in listOf(regal, extreme, fast, 177, 176, 4, -1, hd256)) {
+            val target = SmartRefreshPolicy.interactionRestoreTarget(current, regal, extreme)
+            assertTrue("current=$current 返回了 $target", target == null || target == regal)
+        }
+    }
 }

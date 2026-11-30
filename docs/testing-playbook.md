@@ -305,6 +305,7 @@ if ($LASTEXITCODE -ne 0) { throw 'onboarding page 7 failed' }
 - 读取靠 **`getRefreshMode()` 方法**，不是公开字段：B651 实测 `getPolicyByPackage()` 返回的对象**没有名为 `refreshMode` 的字段**（`NoSuchFieldException`）。旧代码用 `getField("refreshMode")` 且把失败包在 `runCatching` 里，拿到 null 后照样「无条件写 Regal」——**这就是本包被静默搬到 Regal 且再也回不去的原因**。成功读取时会打一条 `refresh mode read via <策略> = <值>`，策略来源必须确认是 `field:` / `method:` 而不是 `toString:`（后者脆弱）。
 - 已经是 Regal/HD256 时开启**不写策略**：省掉一次「其实没变化」的 apply（观感上是一次全刷）。
 - 关闭时先比对当前值：等于基线、或等于我们自己写的极速（在编辑模式里直接关开关）才还原；否则视为用户在厂商菜单里自己改过，**不覆盖**，只清记忆。
+- **每次拖动结束的写回同样要先比对**（`SmartRefreshPolicy.interactionRestoreTarget`）。此前这条路径是无条件写基线的，于是「智能刷新开着 + 用户在 e-ink 中心手动改过本包模式」会被下一次拖动悄悄覆盖回去，并与厂商策略引擎反复抢同一张持久表（`setRefreshModeForPackage` 是持久写入）。现在：当前值既不是基线也不是我们自己写的极速 ⇒ 不写，并把基线**改写成用户的新值**，之后不再抢；读不到当前值也按不动处理（此时日志打 `current mode unreadable, leaving the vendor mode alone`）。
 - 交互结束（`EinkInteractionMode.end`）只在开关开着时写基线；没有记录时兜底回 Regal（否则会永久停在极速 179，比改动前更糟）。开关已关则一律不动，避免和还原抢着写。
 
 真机回归（B651，debug 包）：

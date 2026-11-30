@@ -83,8 +83,32 @@ object EinkInteractionMode {
             Log.w(TAG, "$reason: no recorded baseline, leaving the vendor mode alone")
             return
         }
-        Log.i(TAG, "$reason -> baseline $baseline")
-        BigmeEink.setPackageRefreshModeAsync(context, baseline)
+        // 写之前先问厂商表现在是多少：智能刷新开着时用户在 e-ink 中心手动改过本包模式的话，
+        // 无条件写回基线会悄悄覆盖他的选择，还会和厂商策略引擎反复抢同一张持久表。
+        // 读不到也按「不动」处理（与关闭开关那条路径同一套判据）。
+        val current = try {
+            com.github.gezimos.inkos.helper.BigmeEink.readPackageRefreshModeBounded(context)
+        } catch (t: Throwable) {
+            Log.w(TAG, "$reason: refresh mode read failed: ${t.javaClass.simpleName}")
+            null
+        }
+        val target = com.github.gezimos.inkos.helper.SmartRefreshPolicy.interactionRestoreTarget(
+            current = current,
+            baseline = baseline,
+            interactionMode = BigmeEink.MODE_SUPER   // 交互期间我们自己写的就是极速(179)
+        )
+        if (target == null) {
+            if (current != null && current != baseline) {
+                // 用户动过手：把基线改成他的值，之后就不再抢回去
+                prefs.smartRefreshModeBaseline = current
+                Log.i(TAG, "$reason: vendor mode changed externally to $current, adopting it as baseline")
+            } else {
+                Log.i(TAG, "$reason: current mode unreadable, leaving the vendor mode alone")
+            }
+            return
+        }
+        Log.i(TAG, "$reason -> baseline $target")
+        BigmeEink.setPackageRefreshModeAsync(context, target)
     }
 
     private fun enabled(context: Context): Boolean = try {

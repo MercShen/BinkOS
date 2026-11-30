@@ -61,6 +61,28 @@ object SmartRefreshPolicy {
     }
 
     /**
+     * 交互结束时该不该把本包波形写回基线。
+     *
+     * 与 [restore] 同一套判断，但服务于**每次拖动结束**这条高频路径：
+     * 2c113c0 之后才发现这里原本是无条件写的，于是「智能刷新开着 + 用户在 e-ink 中心
+     * 手动改过本包模式」会被下一次拖动悄悄覆盖回去，并且我们和厂商策略引擎会反复抢
+     * 同一张持久表（`setRefreshModeForPackage` 是持久写入，不是临时窗口）。
+     *
+     * @param current 当前厂商表里本包的值，null = 读不到
+     * @param baseline 我们期望回到哪个波形
+     * @param interactionMode 交互期间我们自己写的波形（极速）
+     * @return 要写的波形；null = 别动厂商策略
+     */
+    fun interactionRestoreTarget(current: Int?, baseline: Int, interactionMode: Int): Int? {
+        // 读不到就不动：此刻它可能已经被用户在厂商菜单里改过
+        val now = current ?: return null
+        // 当前值既不是我们的基线、也不是我们自己写的极速 ⇒ 用户动过手，不覆盖，
+        // 并且调用方应把基线改写成这个新值，避免下一次拖动又抢回去
+        if (now != baseline && now != interactionMode) return null
+        return baseline
+    }
+
+    /**
      * 拖动结束后该回到哪个波形：只在智能刷新开着时写，否则一律不动。
      *
      * 开着但**没有记录**（从旧版本升级上来、当时还没有记忆机制）时兜底回 Regal：
