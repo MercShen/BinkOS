@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -176,7 +178,19 @@ private fun WidgetAppRowAsync(context: android.content.Context, app: AppWidgetHe
         }
     }
     val height = with(LocalDensity.current) { heightPx.toDp() }
-    Row(Modifier.fillMaxWidth().height(height).clickable(onClick = onSelect), verticalAlignment = Alignment.CenterVertically) {
+    // 焦点可见性：clickable 本身就带可聚焦，所以以前上下键**一直在移动焦点**，只是这里
+    // 没挂 interactionSource、也没画任何高亮，键盘用户看到的就是「按了没反应」。
+    // 现在和全 App 其他清单用同一个 pillHighlight。
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .then(with(SettingsComposable) { Modifier.pillHighlight(isFocused, 6.dp, Theme.colors.text) })
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onSelect),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { image?.let { Image(it, null, Modifier.fillMaxSize()) } }
         Spacer(Modifier.width(12.dp))
         Text(app.appLabel, style = style, color = Theme.colors.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -206,7 +220,16 @@ internal fun WidgetListContent(app: AppWidgetHelper.WidgetApp, appWidgetHelper: 
                             appWidgetHelper.loadWidgetPreview(provider)?.let { drawableToBitmap(it).asImageBitmap() }
                         }
                     }
-                    Column(Modifier.fillMaxWidth().clickable { onWidgetPicked(provider) }.padding(vertical = 8.dp)) {
+                    // 同上：小部件列表那一层也要让焦点可见
+                    val rowInteraction = remember(provider.provider) { MutableInteractionSource() }
+                    val rowFocused by rowInteraction.collectIsFocusedAsState()
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(with(SettingsComposable) { Modifier.pillHighlight(rowFocused, 6.dp, Theme.colors.text) })
+                            .clickable(interactionSource = rowInteraction, indication = null) { onWidgetPicked(provider) }
+                            .padding(vertical = 8.dp)
+                    ) {
                         Text(label, style = SettingsTheme.typography.header, color = Theme.colors.text, fontWeight = FontWeight.Medium)
                         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                             preview?.let { Image(it, label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
