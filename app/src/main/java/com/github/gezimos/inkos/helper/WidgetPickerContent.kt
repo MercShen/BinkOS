@@ -134,9 +134,13 @@ internal fun WidgetAppListContent(
             // 可打印性用事件自身的 unicodeChar 判断（KeyDown 上就有效，由 keyCode+metaState
             // 算出）；`KeyEvent.keyCodeHasUnicodeChar` 和 Compose 的 isPrintingKey 在这个
             // compileSdk/版本上都取不到，别指望它们。
+            // **必须再排除 ISO 控制字符**：ENTER(66) 的 unicodeChar=13(\r) 非零，光判 !=0 会把
+            // 回车当打字吞掉——行焦点按 ENTER 选不中应用，query 还被塞进不可见的 \r
+            // （trim 后列表不变、药丸却冒出 ✕，看着像「回车打开了搜索框」，2026-11-30 实测）。
+            // 空格(32)不是控制字符，照常可打。
             // 搜索框自己持有焦点时必须放行，否则光标定位、中间删改这些正常编辑就没了。
             val unicode = event.nativeKeyEvent.unicodeChar
-            if (!searchHasFocus && unicode != 0) {
+            if (!searchHasFocus && unicode != 0 && !Character.isISOControl(unicode)) {
                 query = query + unicode.toChar()
                 page = 0
                 focusedRow = -1
