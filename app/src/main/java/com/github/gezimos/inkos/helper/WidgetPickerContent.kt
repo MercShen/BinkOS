@@ -95,6 +95,16 @@ internal fun WidgetAppListContent(
     /** (序号, 目标行) —— 序号保证同一条目标行连续翻页两次也各触发一次。 */
     var focusRequest by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var focusSeq by remember { mutableIntStateOf(0) }
+    // 「第一次 DOWN 就落到列表首条」仍未实现。三条路都试过：
+    //  1) 改状态 + 行的 LaunchedEffect 里 requestFocus() —— 对已组合好的行不落地（翻页时是新组合才成功）；
+    //  2) 把 FocusRequester 提到面板层、在按键处理器里同步 requestFocus() —— 同样不落地，
+    //     而行在 subcompose 子组合里，从外面请求本就不生效；
+    //  3) traversalBefore 声明首行排在页头/搜索框之前 —— 这个 Compose 版本没有该 API。
+    // 拦 DOWN 更糟（吞键但焦点不落地），所以这里不留拦截代码。
+    // 剩下的正解方向是遍历顺序：要么让行离开 subcompose 槽位，要么用 defaultFocusRequester
+    // 一类的默认焦点 API（需先确认版本可用）。搜索框那条路已经被「打字即搜索」绕开了。
+    /** 搜索框是否持有焦点：它拿着焦点时，可打印键要交回它自己处理（正常编辑）。 */
+    var searchHasFocus by remember { mutableStateOf(false) }
     val emptyLabel = stringResource(R.string.widget_no_matching_app)
     val title = stringResource(R.string.choose_app)
     val searchPlaceholder = stringResource(R.string.search_placeholder)
@@ -109,13 +119,34 @@ internal fun WidgetAppListContent(
             onNext = { page = (page + 1).coerceAtMost(gesturePageCount.get() - 1) },
             arrowsPage = true
         )
-        // 「第一次 DOWN 就落到列表首条」**尚未实现**，这里刻意不留拦截代码。
-        // 试过在 preview 层拦下第一次 DOWN 并 requestFocus(第 0 行)：实测请求焦点不落地
-        // （翻页后的同类请求却能成功），而拦截本身已经把 DOWN 吞掉了，结果是
-        // 「按几下都进不了列表」——比原来的「要按三下」更糟，所以回退。
-        // 剩下的真问题是遍历顺序：焦点为空时 Compose 的初始焦点会先给页头返回键、
-        // 再给搜索框，第三下才到列表。要治它得改遍历优先级（traversalBefore /
-        // focusProperties），而不是拦按键。
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val code = event.key.nativeKeyCode
+            // 打字即搜索：可打印键直接进搜索框。
+            // 可打印性用事件自身的 unicodeChar 判断（KeyDown 上就有效，由 keyCode+metaState
+            // 算出）；`KeyEvent.keyCodeHasUnicodeChar` 和 Compose 的 isPrintingKey 在这个
+            // compileSdk/版本上都取不到，别指望它们。
+            // 搜索框自己持有焦点时必须放行，否则光标定位、中间删改这些正常编辑就没了。
+            val unicode = event.nativeKeyEvent.unicodeChar
+            if (!searchHasFocus && unicode != 0) {
+                query = query + unicode.toChar()
+                page = 0
+                focusedRow = -1
+                true
+            } else if (!searchHasFocus && code == android.view.KeyEvent.KEYCODE_DEL && query.isNotEmpty()) {
+                // 退格删掉最后一个字符：打字即搜索没有光标概念，退格就该是删尾
+                query = query.dropLast(1)
+                page = 0
+                focusedRow = -1
+                true
+            } else false
+            // 注意这里**不再拦 DOWN**。
+            // 试过两种抢焦点的写法都不落地：改状态后在行的 LaunchedEffect 里 requestFocus()
+            // 对已组合好的行失败；把 FocusRequester 提到面板层、在按键处理器里同步
+            // requestFocus() 也一样失败（行在 subcompose 子组合里，从外面请求不生效）。
+            // 「第一次 DOWN 进列表」的真正解法是遍历顺序（见下面 traversalBefore），
+            // 拦按键只会把键吞掉却不落地，比原来的三下更糟。
+        }
         .pointerInput(apps.size, swipeThreshold) {
         var dragX = 0f
         detectDragGestures(
@@ -144,7 +175,9 @@ internal fun WidgetAppListContent(
                     onValueChange = { query = it; page = 0 },
                     placeholder = searchPlaceholder,
                     fontSize = textStyle.fontSize,
-                    fontFamily = textStyle.fontFamily
+                    fontFamily = textStyle.fontFamily,
+                    // 搜索框自己有焦点时，可打印键交回它处理（正常编辑）
+                    onFocusedChange = { searchHasFocus = it }
                 )
             }
         }.firstOrNull()?.measure(loose)
