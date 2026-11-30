@@ -6,6 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,6 +83,12 @@ internal fun WidgetAppListContent(
     val maximumHeightPx = with(density) { (LocalConfiguration.current.screenHeightDp - 72).coerceAtLeast(120).dp.roundToPx() }
     val swipeThreshold = with(density) { 32.dp.toPx() }
     val gesturePageCount = remember { java.util.concurrent.atomic.AtomicInteger(1) }
+    val gesturePerPage = remember { java.util.concurrent.atomic.AtomicInteger(1) }
+    /** 焦点在本页第几条（-1 = 还不知道）。边缘翻页要靠它判断是否到了页首/页尾。 */
+    var focusedRow by remember { mutableIntStateOf(-1) }
+    /** (序号, 目标行) —— 序号保证同一条目标行连续翻页两次也各触发一次。 */
+    var focusRequest by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var focusSeq by remember { mutableIntStateOf(0) }
     val emptyLabel = stringResource(R.string.widget_no_matching_app)
     val title = stringResource(R.string.choose_app)
     val searchPlaceholder = stringResource(R.string.search_placeholder)
@@ -91,6 +103,12 @@ internal fun WidgetAppListContent(
             onNext = { page = (page + 1).coerceAtMost(gesturePageCount.get() - 1) },
             arrowsPage = true
         )
+        // 边缘翻页挂在**行所在的那个 Column** 上，用 bubble（onKeyEvent）。
+        // 为什么不挂外层：SubcomposeLayout 的 subcompose("rows") 是独立子组合，
+        // 外层 modifier 的 bubble 不在行的祖先链上，实测完全收不到键（preview 收得到，
+        // 所以左右翻页挂外层是有效的）。
+        // 为什么用 bubble 而不是 preview：页内逐行移动是 Compose 的焦点遍历，它不是按键
+        // 处理器，preview 层无条件消费就会把正常逐行选择整条堵死；这里只在页边返回 true。
         .pointerInput(apps.size, swipeThreshold) {
         var dragX = 0f
         detectDragGestures(
@@ -127,6 +145,7 @@ internal fun WidgetAppListContent(
         val footerReservedPx = with(density) { 40.dp.scaled(scale).roundToPx() }
         val headerHeight = header?.height ?: 0
         val perPage = ((maxHeight - headerHeight - footerReservedPx).coerceAtLeast(rowHeightPx) / rowHeightPx).coerceIn(1, 14)
+        gesturePerPage.set(perPage)
         val pageCount = ((apps.size + perPage - 1) / perPage).coerceAtLeast(1)
         gesturePageCount.set(pageCount)
         val current = page.coerceIn(0, pageCount - 1)
@@ -134,9 +153,50 @@ internal fun WidgetAppListContent(
         val body = subcompose("rows") {
             if (apps.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(emptyLabel, style = textStyle, color = Theme.colors.text.copy(alpha = 0.6f))
-            } else Column(Modifier.fillMaxWidth()) {
-                apps.drop(current * perPage).take(perPage).forEach { app ->
-                    key(app.packageName) { WidgetAppRowAsync(context, app, rowHeightPx, textStyle) { latestSelection(app) } }
+            } else Column(Modifier.fillMaxWidth()
+                // 边缘翻页：焦点在本页最后一条再按 DOWN → 下一页并把焦点放到新页首条；
+                // 在本页首条再按 UP → 上一页并把焦点放到上一页末条。只在页边消费，其余交回遍历。
+                .onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    val per = gesturePerPage.get().coerceAtLeast(1)
+                    val pageCount = gesturePageCount.get().coerceAtLeast(1)
+                    when (event.key.nativeKeyCode) {
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val rowsOnCurrent = (apps.size - page * per).coerceIn(0, per)
+                            if (focusedRow >= rowsOnCurrent - 1 && page < pageCount - 1) {
+                                page += 1
+                                focusSeq += 1
+                                focusRequest = focusSeq to 0
+                                focusedRow = 0
+                                true
+                            } else false
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (focusedRow <= 0 && page > 0) {
+                                page -= 1
+                                focusSeq += 1
+                                val prevRows = (apps.size - page * per).coerceIn(0, per)
+                                focusRequest = focusSeq to (prevRows - 1)
+                                focusedRow = prevRows - 1
+                                true
+                            } else false
+                        }
+                        else -> false
+                    }
+                }) {
+                apps.drop(current * perPage).take(perPage).forEachIndexed { rowIndex, app ->
+                    key(app.packageName) {
+                        WidgetAppRowAsync(
+                            context = context,
+                            app = app,
+                            heightPx = rowHeightPx,
+                            style = textStyle,
+                            rowIndex = rowIndex,
+                            focusRequest = focusRequest,
+                            onFocused = { idx -> focusedRow = idx },
+                            onSelect = { latestSelection(app) }
+                        )
+                    }
                 }
             }
         }.firstOrNull()?.measure(Constraints.fixed(width, rowsHeight))
@@ -169,8 +229,16 @@ internal fun WidgetAppListContent(
 }
 
 @Composable
-private fun WidgetAppRowAsync(context: android.content.Context, app: AppWidgetHelper.WidgetApp,
-    heightPx: Int, style: androidx.compose.ui.text.TextStyle, onSelect: () -> Unit) {
+private fun WidgetAppRowAsync(
+    context: android.content.Context,
+    app: AppWidgetHelper.WidgetApp,
+    heightPx: Int,
+    style: androidx.compose.ui.text.TextStyle,
+    rowIndex: Int,
+    focusRequest: Pair<Int, Int>?,
+    onFocused: (Int) -> Unit,
+    onSelect: () -> Unit
+) {
     var image by remember(app.packageName) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(app.packageName) {
         image = withContext(Dispatchers.IO) {
@@ -180,21 +248,43 @@ private fun WidgetAppRowAsync(context: android.content.Context, app: AppWidgetHe
     val height = with(LocalDensity.current) { heightPx.toDp() }
     // 焦点可见性：clickable 本身就带可聚焦，所以以前上下键**一直在移动焦点**，只是这里
     // 没挂 interactionSource、也没画任何高亮，键盘用户看到的就是「按了没反应」。
-    // 现在和全 App 其他清单用同一个 pillHighlight。
+    //
+    // 配色必须和主页/设置行成套：块用 Theme.colors.text，块上的文字反色成
+    // Theme.colors.background。只画块不反色 = 黑底黑字，比不画更糟（实测就是这样只剩图标）。
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val inverse = Theme.colors.background
+    val textColor = Theme.colors.text
+    LaunchedEffect(isFocused) { if (isFocused) onFocused(rowIndex) }
+    // 翻页之后把焦点接到新页的指定行（序号变化才重新触发，否则连续翻两页会没反应）
+    LaunchedEffect(focusRequest) {
+        if (focusRequest?.second == rowIndex) {
+            try { requester.requestFocus() } catch (_: Exception) {}
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .height(height)
-            .then(with(SettingsComposable) { Modifier.pillHighlight(isFocused, 6.dp, Theme.colors.text) })
+            .padding(horizontal = 16.dp)
+            .focusRequester(requester)
+            .then(with(SettingsComposable) { Modifier.pillHighlight(isFocused, 6.dp, textColor) })
             .clickable(interactionSource = interactionSource, indication = null, onClick = onSelect),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { image?.let { Image(it, null, Modifier.fillMaxSize()) } }
         Spacer(Modifier.width(12.dp))
-        Text(app.appLabel, style = style, color = Theme.colors.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${app.widgets.size}", style = style, color = Theme.colors.text.copy(alpha = 0.5f))
+        Text(
+            app.appLabel, style = style,
+            color = if (isFocused) inverse else textColor,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            "${app.widgets.size}", style = style,
+            // 数字本来比标签淡（0.5），反色时也要保持"次要"层级，否则翻页时数字会抢焦点
+            color = if (isFocused) inverse.copy(alpha = 0.7f) else textColor.copy(alpha = 0.5f)
+        )
     }
 }
 
@@ -220,21 +310,26 @@ internal fun WidgetListContent(app: AppWidgetHelper.WidgetApp, appWidgetHelper: 
                             appWidgetHelper.loadWidgetPreview(provider)?.let { drawableToBitmap(it).asImageBitmap() }
                         }
                     }
-                    // 同上：小部件列表那一层也要让焦点可见
+                    // 同上：小部件列表那一层也要让焦点可见，并且配色成套（块深色、内容反色）
                     val rowInteraction = remember(provider.provider) { MutableInteractionSource() }
                     val rowFocused by rowInteraction.collectIsFocusedAsState()
+                    val rowTextColor = Theme.colors.text
+                    val rowInverse = Theme.colors.background
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .then(with(SettingsComposable) { Modifier.pillHighlight(rowFocused, 6.dp, Theme.colors.text) })
+                            .padding(horizontal = 16.dp)
+                            .then(with(SettingsComposable) { Modifier.pillHighlight(rowFocused, 6.dp, rowTextColor) })
                             .clickable(interactionSource = rowInteraction, indication = null) { onWidgetPicked(provider) }
                             .padding(vertical = 8.dp)
                     ) {
-                        Text(label, style = SettingsTheme.typography.header, color = Theme.colors.text, fontWeight = FontWeight.Medium)
+                        Text(label, style = SettingsTheme.typography.header, fontWeight = FontWeight.Medium,
+                            color = if (rowFocused) rowInverse else rowTextColor)
                         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                             preview?.let { Image(it, label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
                         }
-                        Text("${provider.minWidth}×${provider.minHeight} dp", fontSize = 11.sp, color = Theme.colors.text.copy(alpha = 0.5f))
+                        Text("${provider.minWidth}×${provider.minHeight} dp", fontSize = 11.sp,
+                            color = if (rowFocused) rowInverse.copy(alpha = 0.7f) else rowTextColor.copy(alpha = 0.5f))
                     }
                 }
             }
