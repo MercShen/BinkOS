@@ -116,6 +116,8 @@
     <string name="desc_about">Credits &amp; support</string>
     <string name="tooltip_pinch_settings">Pinch in empty areas to open the Quick Menu</string>
     <string name="extra_features">Extras</string>
+    <string name="eink_refresh_section">E-ink Refresh</string>
+    <string name="keys_section">Keys</string>
     <string name="icons_buttons">Icons &amp; Buttons</string>
     <string name="text_islands_section">Text Islands</string>
     <string name="system_section">System</string>

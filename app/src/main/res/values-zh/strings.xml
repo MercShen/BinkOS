@@ -116,6 +116,8 @@
  <string name="desc_about">鸣谢与支持</string>
  <string name="tooltip_pinch_settings">在空白处双指捏合可打开快捷菜单</string>
  <string name="extra_features">更多功能</string>
+ <string name="eink_refresh_section">墨水屏刷新</string>
+ <string name="keys_section">按键自定义</string>
  <string name="icons_buttons">图标与按钮</string>
  <string name="text_islands_section">文字岛</string>
  <string name="system_section">系统</string>
