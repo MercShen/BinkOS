@@ -44,12 +44,7 @@ data class AppListItem(
     }
 
     /** True when the label contains CJK characters — pinyin lookup only matters for those. */
-    val hasCjk: Boolean by lazy {
-        label.any { c ->
-            c.code in 0x3400..0x4DBF || c.code in 0x4E00..0x9FFF ||
-                c.code in 0xF900..0xFAFF || c.code in 0xFF21..0xFF5A
-        }
-    }
+    val hasCjk: Boolean by lazy { com.github.gezimos.inkos.helper.SearchHelper.containsCjk(label) }
 
     /** Pinyin for CJK labels: 微信 -> initials "WX", full "WEIXIN". Empty for plain Latin labels. */
     private val pinyin: PinyinHelper.Entry by lazy { PinyinHelper.of(label) }

@@ -186,6 +186,12 @@ object SearchHelper {
     fun isPinyinQuery(normalizedQuery: String): Boolean =
         normalizedQuery.isNotEmpty() && normalizedQuery.all { it in 'A'..'Z' || it in '0'..'9' }
 
+    /** 文本是否含 CJK 字符——只有这类标签才值得查拼音（AppListItem.hasCjk 同一张码位表）。 */
+    fun containsCjk(text: String): Boolean = text.any { c ->
+        c.code in 0x3400..0x4DBF || c.code in 0x4E00..0x9FFF ||
+            c.code in 0xF900..0xFAFF || c.code in 0xFF21..0xFF5A
+    }
+
     /**
      * 拼音匹配打分：首字母缩写优先（wx → 微信），其次全拼前缀（weixin），
      * 再次包含匹配。initials/full 需为 normalizeString() 同款的大写形式。

@@ -77,10 +77,37 @@ internal fun WidgetAppListContent(
     val scale = rememberScreenScale()
     var query by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(0) }
+    // 过滤参照 app 抽屉的打分规则（AppsFragment.scoreApp）：显示标签走
+    // scorePreNormalized（前缀>词首>中间>模糊），CJK 标签再走拼音兜底（xhs -> 小红书），
+    // **包名不参与匹配**（2026-11-30 B651 实测：com.xingin.xhs 的 xin-gi-n 让 "gi"
+    // 混进小红书，"com" 能命中几乎整表）。widget 名同为可见内容，用同一打分；
+    // 结果按分数降序，同分保持原有标签序（sortedByDescending 稳定）。
     val apps = remember(widgetApps, query) {
         val q = query.trim()
-        widgetApps.filter { it.widgets.isNotEmpty() && (q.isEmpty() || it.appLabel.contains(q, true) ||
-            it.packageName.contains(q, true) || it.widgets.any { w -> w.first.contains(q, true) }) }
+        if (q.isEmpty()) {
+            widgetApps.filter { it.widgets.isNotEmpty() }
+        } else {
+            val nq = SearchHelper.normalizeString(q)
+            fun scoreName(label: String): Int {
+                val s = SearchHelper.scorePreNormalized(SearchHelper.normalizeString(label), nq, 100, label)
+                if (s > 0) return s
+                if (SearchHelper.containsCjk(label) && SearchHelper.isPinyinQuery(nq)) {
+                    val py = PinyinHelper.of(label)
+                    return SearchHelper.scorePinyin(py.initials, py.full, nq)
+                }
+                return 0
+            }
+            widgetApps.mapNotNull { app ->
+                if (app.widgets.isEmpty()) return@mapNotNull null
+                var score = scoreName(app.appLabel)
+                for (w in app.widgets) {
+                    if (score >= 100) break
+                    val ws = scoreName(w.first)
+                    if (ws > score) score = ws
+                }
+                if (score > 0) app to score else null
+            }.sortedByDescending { it.second }.map { it.first }
+        }
     }
     val latestSelection by rememberUpdatedState(onAppSelected)
     val latestBack by rememberUpdatedState(onBack ?: onClose)
