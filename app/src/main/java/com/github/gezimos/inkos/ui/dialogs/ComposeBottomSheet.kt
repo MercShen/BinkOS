@@ -3505,60 +3505,60 @@ fun BadgeIndicatorPickerSheet(
     }
 }
 
+
 /**
- * 翻页键的合并设置面板（设置 → 更多 → 翻页按键）。
+ * 翻页键设置面板（设置 → 更多 → 翻页按键）。
  *
- * 形态（Merc 2026-11-30 定）：上一页/下一页**合并成一个入口**，入口行不显示当前绑定、
- * 只显示「设置」；点开后是这个面板，里面分「上翻页 / 下翻页」两组，各自可以添加和移除
- * 自定义键。内置的 Page Up / Page Down **不展示也不可移除**——路由层本来就硬编码它们
- * 优先（PageKeyRouter.resolve），界面不需要把它们说出来。
+ * 形态（Merc 2026-11-30 定）：入口行只显示「设置」；面板里上翻页 / 下翻页各一行，值列显示
+ * 该方向当前绑定的**自定义**键（没有就显示「无」）。**每个方向只允许一颗键** —— 重新选中
+ * 该行就重新进入捕获，新键直接覆盖旧键：没有列表，也没有删除图标。
+ * 内置 Page Up / Page Down 由 PageKeyRouter.resolve 硬编码兜底，界面不展示也无法移除，
+ * 所以这里把它们从集合里滤掉再显示。
  *
- * 按键捕获沿用旧面板的规则：捕获期间根节点吞掉除返回键外的所有按键；黑名单键直接拒绝；
- * 共享键/另一方向已用的键要按第二次确认。返回键在捕获期间只退出捕获、不关面板。
- * 移除同样用「再按一次确认」，和改绑共享键的确认是同一个习惯。
+ * 捕获规则沿用旧面板：捕获期间根节点 preview 吞掉除返回键外的所有按键；黑名单键直接拒绝
+ * 并说明原因；方向键/音量键这类另有职责的键、以及另一方向已用的键，要同一颗键再按一次
+ * 确认。返回键在捕获期间只退出捕获，不关面板。
+ *
+ * 两条实现约束（都踩过，别改回去）：
+ *  - 已绑键必须读 [uiState] 这个 State，不能传点击时的快照 —— 快照会让绑定后面板不动；
+ *  - 捕获期间**不能隐藏行**：行被移出组合会带走焦点节点，preview 链随之断开，要捕获的那颗
+ *    键和返回键都到不了处理器。行保留、onClick 空转即可。
  */
 @Composable
 fun PageKeysSheet(
-    // 必须是 State 而不是快照：面板里的增删要立刻反映到列表上。
-    // 传快照的话「加一颗键列表不动」，实测恢复默认后旧键还挂在面板里。
     uiState: androidx.compose.runtime.State<com.github.gezimos.inkos.HomeUiState>,
     labelOf: (Int) -> String,
     blockedText: (String) -> String,
     confirmSharedText: (String) -> String,
-    removeConfirmText: (String) -> String,
     emptyText: String,
     captureHint: String,
-    addText: String,
     resetText: String,
     resetDescription: String,
-    onAdd: (Boolean, Int) -> Unit,
-    onRemove: (Boolean, Int) -> Unit,
+    onSet: (Boolean, Int) -> Unit,
     onReset: () -> Unit
 ) {
     val textColor = Theme.colors.text
     val state = uiState.value
-    val upCustomKeys = (state.pageUpKeys - com.github.gezimos.inkos.helper.PageKeyRouter.defaultUpKeys)
-        .toList().sorted()
-    val downCustomKeys = (state.pageDownKeys - com.github.gezimos.inkos.helper.PageKeyRouter.defaultDownKeys)
-        .toList().sorted()
-    val otherUpKeys = state.pageDownKeys
-    val otherDownKeys = state.pageUpKeys
+    // 每方向至多一颗自定义键；老数据里若残留多颗，显示排序后的第一颗，
+    // 一旦重新绑定就自动收敛成一颗（见 MainViewModel.setPageUpKey）
+    val upCustom = (state.pageUpKeys - com.github.gezimos.inkos.helper.PageKeyRouter.defaultUpKeys)
+        .toList().sorted().firstOrNull()
+    val downCustom = (state.pageDownKeys - com.github.gezimos.inkos.helper.PageKeyRouter.defaultDownKeys)
+        .toList().sorted().firstOrNull()
     /** 正在捕获哪个方向；null = 没在捕获。 */
     var capturingUp by remember { mutableStateOf<Boolean?>(null) }
     var pendingConfirmCode by remember { mutableStateOf<Int?>(null) }
-    var pendingRemove by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    val captureRequester = remember { androidx.compose.ui.focus.FocusRequester() }
 
-    // 「再按一次确认移除」：第一次按下只提示，第二次才真删。
-    val activateRemove: (Boolean, Int) -> Unit = { up, code ->
-        val cur = pendingRemove
-        if (cur != null && cur.first == up && cur.second == code) {
-            onRemove(up, code)
-            pendingRemove = null
-            message = null
-        } else {
-            pendingRemove = up to code
-            message = removeConfirmText(labelOf(code))
+    // 进入捕获时把焦点要到根节点上。
+    // 为什么必须显式要：触摸点行进入捕获时，焦点不会自己进到面板里，
+    // 而 preview 只在「焦点节点的祖先链」上跑 —— 没焦点就等于收不到任何键，
+    // 表现就是「捕获卡住、按什么都没反应、也退不出来」（触摸路径实测踩过）。
+    // 但**打开面板时不能抢焦点**：那样第一次 DOWN 会停在根上，要多按一次才走到第一行。
+    LaunchedEffect(capturingUp) {
+        if (capturingUp != null) {
+            try { captureRequester.requestFocus() } catch (_: Exception) {}
         }
     }
 
@@ -3566,13 +3566,18 @@ fun PageKeysSheet(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            // 根节点**不**可聚焦：它一旦可聚焦，第一次 DOWN 就停在根上而不是第一行，
-            // 用户要多按一次方向键才走到「添加按键」。捕获的吞键靠 preview 在祖先上先跑，
-            // 不需要根自己持有焦点。
+            // 只在**捕获期间**让根节点可聚焦：平时它若可聚焦，第一次 DOWN 会停在根上，
+            // 用户要多按一次才走到第一行；捕获时又必须有人持有焦点，preview 才收得到键。
+            .then(
+                if (capturingUp != null) {
+                    Modifier.focusRequester(captureRequester).focusable()
+                } else {
+                    Modifier
+                }
+            )
             .onPreviewKeyEvent { event ->
                 val capturing = capturingUp ?: return@onPreviewKeyEvent false
                 val code = event.nativeKeyEvent.keyCode
-                // 捕获期间返回键只退出捕获，不关面板；没在捕获时交还给面板默认处理
                 if (code == android.view.KeyEvent.KEYCODE_BACK) {
                     if (event.type == KeyEventType.KeyDown) {
                         capturingUp = null
@@ -3582,14 +3587,14 @@ fun PageKeysSheet(
                     return@onPreviewKeyEvent true
                 }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
-                val otherKeys = if (capturing) otherDownKeys else otherUpKeys
+                val otherKeys = if (capturing) state.pageDownKeys else state.pageUpKeys
                 when {
                     code in com.github.gezimos.inkos.helper.PageKeyRouter.blockedKeys -> {
                         pendingConfirmCode = null
                         message = blockedText(labelOf(code))
                     }
                     pendingConfirmCode == code -> {
-                        onAdd(capturing, code)
+                        onSet(capturing, code)
                         pendingConfirmCode = null
                         capturingUp = null
                         message = null
@@ -3600,7 +3605,7 @@ fun PageKeysSheet(
                         message = confirmSharedText(labelOf(code))
                     }
                     else -> {
-                        onAdd(capturing, code)
+                        onSet(capturing, code)
                         capturingUp = null
                         message = null
                     }
@@ -3608,15 +3613,7 @@ fun PageKeysSheet(
                 true
             }
     ) {
-        // 不再像旧的单用途捕获面板那样把焦点强制要回根节点：那个面板里除了提示没有别的
-        // 可聚焦节点，不抢焦点第一颗键会被丢掉。现在面板里有行，初始焦点应当落在第一行，
-        // 用户按方向键就能走到「添加按键」；捕获一旦开始，根节点的 preview 会吞掉后续按键
-        // （preview 在祖先上先跑），所以根节点不需要自己持有焦点。
         SheetTitle(stringResource(R.string.page_keys_title))
-
-        // 捕获期间**不隐藏行**：行一旦被移除组合，持有焦点的节点就没了，
-        // preview 链随之断开，后续按键（包括要添加的那颗和返回键）全都到不了这里。
-        // 所以行保留、只是失效（preview 吞键、onClick 空转），提示显示在上方。
         if (capturingUp != null) {
             Text(
                 text = captureHint,
@@ -3624,51 +3621,34 @@ fun PageKeysSheet(
                 color = textColor.copy(alpha = 0.8f)
             )
         }
-        listOf(true to upCustomKeys, false to downCustomKeys).forEach { (up, keys) ->
-            Text(
-                text = stringResource(if (up) R.string.page_keys_up else R.string.page_keys_down),
-                style = SettingsTheme.typography.title,
-                color = textColor,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            if (keys.isEmpty()) {
-                Text(
-                    text = emptyText,
-                    style = SettingsTheme.typography.item,
-                    color = textColor.copy(alpha = 0.6f)
-                )
-            } else {
-                keys.forEach { code ->
-                    val pending = pendingRemove?.let { it.first == up && it.second == code } == true
-                    SettingsComposable.SettingsHomeItem(
-                        title = labelOf(code),
-                        description = if (pending) removeConfirmText(labelOf(code)) else null,
-                        imageVector = Icons.Filled.Delete,
-                        horizontalPadding = 0.dp,
-                        verticalPadding = 8.dp,
-                        focusVerticalPadding = 16.dp,
-                        // 捕获期间行失效：按键由 preview 统一吞掉，触摸也不该在这时触发行
-                        onClick = { if (capturingUp == null) activateRemove(up, code) }
-                    )
+        SettingsComposable.SettingsHomeItem(
+            title = stringResource(R.string.page_keys_up),
+            value = upCustom?.let { labelOf(it) } ?: emptyText,
+            horizontalPadding = 0.dp,
+            verticalPadding = 8.dp,
+            focusVerticalPadding = 16.dp,
+            onClick = {
+                if (capturingUp == null) {
+                    capturingUp = true
+                    pendingConfirmCode = null
+                    message = null
                 }
             }
-            SettingsComposable.SettingsHomeItem(
-                title = addText,
-                imageVector = Icons.Filled.Add,
-                horizontalPadding = 0.dp,
-                verticalPadding = 8.dp,
-                focusVerticalPadding = 16.dp,
-                onClick = {
-                    if (capturingUp == null) {
-                        capturingUp = up
-                        pendingConfirmCode = null
-                        pendingRemove = null
-                        message = null
-                    }
+        )
+        SettingsComposable.SettingsHomeItem(
+            title = stringResource(R.string.page_keys_down),
+            value = downCustom?.let { labelOf(it) } ?: emptyText,
+            horizontalPadding = 0.dp,
+            verticalPadding = 8.dp,
+            focusVerticalPadding = 16.dp,
+            onClick = {
+                if (capturingUp == null) {
+                    capturingUp = false
+                    pendingConfirmCode = null
+                    message = null
                 }
-            )
-        }
-        // 底部提示只在捕获期间显示：移除确认已经挂在对应行的描述上，两处同时出现是冗余
+            }
+        )
         if (capturingUp != null) {
             message?.let { text ->
                 Text(text = text, style = SettingsTheme.typography.item, color = textColor)
@@ -3683,7 +3663,6 @@ fun PageKeysSheet(
             focusVerticalPadding = 16.dp,
             onClick = {
                 if (capturingUp == null) {
-                    pendingRemove = null
                     message = null
                     onReset()
                 }

@@ -373,13 +373,12 @@ class ComposeDialogManager(val context: Context, val activity: Activity) {
      * 绑定是追加式的：Page 键与「音量键翻页」开关的行为都不会被绑掉。
      */
     /**
-     * 翻页键的合并设置面板。入口行不显示当前绑定（见 [PageKeysSheet] 的注释），
-     * 所以这里不需要把已绑键拼成文案传进来，只传**自定义**键（内置 Page 键由调用方剔除）。
+     * 翻页键设置面板。入口行不显示当前绑定、面板自己读 [uiState]（见 PageKeysSheet 注释），
+     * 所以这里只传回调：[onSet] 的 Boolean 是方向（true=上翻页），Int 是新绑的键，直接覆盖旧值。
      */
     fun showPageKeysSheet(
         uiState: androidx.compose.runtime.State<com.github.gezimos.inkos.HomeUiState>,
-        onAdd: (Boolean, Int) -> Unit,
-        onRemove: (Boolean, Int) -> Unit,
+        onSet: (Boolean, Int) -> Unit,
         onReset: () -> Unit
     ) {
         sheetHost.show {
@@ -388,14 +387,11 @@ class ComposeDialogManager(val context: Context, val activity: Activity) {
                 labelOf = { code -> com.github.gezimos.inkos.helper.PageKeyLabels.label(context, code) },
                 blockedText = { name -> context.getString(R.string.page_key_blocked, name) },
                 confirmSharedText = { name -> context.getString(R.string.page_key_confirm_shared, name) },
-                removeConfirmText = { name -> context.getString(R.string.page_keys_remove_confirm, name) },
                 emptyText = context.getString(R.string.page_key_none),
                 captureHint = context.getString(R.string.page_key_capture_hint),
-                addText = context.getString(R.string.page_keys_add),
                 resetText = context.getString(R.string.page_key_reset),
                 resetDescription = context.getString(R.string.desc_page_key_reset),
-                onAdd = onAdd,
-                onRemove = onRemove,
+                onSet = onSet,
                 onReset = onReset
             )
         }

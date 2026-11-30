@@ -122,8 +122,6 @@
     <string name="page_keys_value">Set</string>
     <string name="page_keys_up">Previous Page</string>
     <string name="page_keys_down">Next Page</string>
-    <string name="page_keys_add">Add Key</string>
-    <string name="page_keys_remove_confirm">Press again to remove %1$s</string>
     <string name="desc_page_key_reset">Clear all custom keys</string>
     <string name="icons_buttons">Icons &amp; Buttons</string>
     <string name="text_islands_section">Text Islands</string>
@@ -364,9 +362,9 @@
     <string name="use_volume_keys_for_pages">VolumeKey Navigation</string>
     <string name="page_up_key">Previous page key</string>
     <string name="page_down_key">Next page key</string>
-    <string name="desc_page_keys">Custom keys for devices whose side keys send something else</string>
+    <string name="desc_page_keys">Customize page turn keys</string>
     <string name="page_key_capture_title">Choose a key</string>
-    <string name="page_key_capture_hint">Press the key to add. Keys already listed keep working. Press Back to cancel.</string>
+    <string name="page_key_capture_hint">Press the key to bind. Press Back to cancel.</string>
     <string name="page_key_blocked">%1$s is an activation or back key — using it for paging would break the interface.</string>
     <string name="page_key_confirm_shared">%1$s already has another job. Press it again to confirm.</string>
     <string name="page_key_reset">Reset page keys</string>

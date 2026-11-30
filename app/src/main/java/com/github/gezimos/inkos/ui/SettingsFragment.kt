@@ -1102,11 +1102,8 @@ class SettingsFragment : Fragment() {
                     dialogBuilder.showPageKeysSheet(
                         // 传 State 而不是快照：面板内增删要立刻反映到列表
                         uiState = homeUiStateForSheet,
-                        onAdd = { up, code ->
-                            if (up) viewModel.addPageUpKey(code) else viewModel.addPageDownKey(code)
-                        },
-                        onRemove = { up, code ->
-                            if (up) viewModel.removePageUpKey(code) else viewModel.removePageDownKey(code)
+                        onSet = { up, code ->
+                            if (up) viewModel.setPageUpKey(code) else viewModel.setPageDownKey(code)
                         },
                         onReset = { viewModel.resetPageKeys() }
                     )

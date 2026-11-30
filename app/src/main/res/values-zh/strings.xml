@@ -122,8 +122,6 @@
  <string name="page_keys_value">设置</string>
  <string name="page_keys_up">上翻页</string>
  <string name="page_keys_down">下翻页</string>
- <string name="page_keys_add">添加按键</string>
- <string name="page_keys_remove_confirm">再按一次移除「%1$s」</string>
  <string name="desc_page_key_reset">清除所有自定义按键</string>
  <string name="icons_buttons">图标与按钮</string>
  <string name="text_islands_section">文字岛</string>
@@ -364,9 +362,9 @@
  <string name="use_volume_keys_for_pages">音量键翻页</string>
  <string name="page_up_key">上一页按键</string>
  <string name="page_down_key">下一页按键</string>
- <string name="desc_page_keys">侧键发送其它按键码的机型可自定义翻页键</string>
+ <string name="desc_page_keys">设置自定义翻页键</string>
  <string name="page_key_capture_title">选择按键</string>
- <string name="page_key_capture_hint">按下要添加的按键，已列出的按键继续有效；按返回键取消。</string>
+ <string name="page_key_capture_hint">按下要绑定的按键；按返回键取消。</string>
  <string name="page_key_blocked">「%1$s」是激活键或返回键，绑成翻页会让界面按不动。</string>
  <string name="page_key_confirm_shared">「%1$s」目前还有别的用途，再按一次确认改绑。</string>
  <string name="page_key_reset">恢复默认翻页键</string>

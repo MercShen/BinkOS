@@ -2764,38 +2764,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 绑定一颗翻页键是**追加**，不是替换：这样无论绑成什么，Page Up/Down 与
-     * 「音量键翻页」开关的既有行为都不会被弄丢，用户不可能把自己关在界面外面。
-     * 想回到初始状态用 [resetPageKeys]。
+     * 每个方向只保留**一颗**自定义翻页键（Merc 2026-11-30 定）：重新选中方向再按一颗键，
+     * 就是覆盖旧的，不做多键列表、也不提供逐颗删除。
+     *
+     * 存储仍是集合，因为内置 Page Up / Page Down 由 [com.github.gezimos.inkos.helper.PageKeyRouter.resolve]
+     * 硬编码兜底、必须留在集合里；这里负责把「自定义部分」压成至多一颗。
+     * 老数据里可能存着多颗自定义键（追加式设计留下的），界面显示排序后的第一颗，
+     * 一旦重新绑定就自动收敛成一颗。
      */
-    fun addPageUpKey(keyCode: Int) {
-        val next = prefs.pageUpKeys + keyCode
+    fun setPageUpKey(keyCode: Int?) {
+        val base = com.github.gezimos.inkos.helper.PageKeyRouter.defaultUpKeys
+        val next = if (keyCode == null) base else base + keyCode
         prefs.pageUpKeys = next
         _homeUiState.value = _homeUiState.value.copy(pageUpKeys = next)
     }
 
-    fun addPageDownKey(keyCode: Int) {
-        val next = prefs.pageDownKeys + keyCode
-        prefs.pageDownKeys = next
-        _homeUiState.value = _homeUiState.value.copy(pageDownKeys = next)
-    }
-
-    /**
-     * 移除一颗**自定义**翻页键。内置的 Page Up / Page Down 一律拒绝：
-     * 路由层 [com.github.gezimos.inkos.helper.PageKeyRouter.resolve] 本来就硬编码它们优先，
-     * 界面也不展示它们（用户不需要知道兜底键的存在），这里再挡一层，
-     * 保证任何调用方都删不掉兜底键。
-     */
-    fun removePageUpKey(keyCode: Int) {
-        if (keyCode in com.github.gezimos.inkos.helper.PageKeyRouter.defaultUpKeys) return
-        val next = prefs.pageUpKeys - keyCode
-        prefs.pageUpKeys = next
-        _homeUiState.value = _homeUiState.value.copy(pageUpKeys = next)
-    }
-
-    fun removePageDownKey(keyCode: Int) {
-        if (keyCode in com.github.gezimos.inkos.helper.PageKeyRouter.defaultDownKeys) return
-        val next = prefs.pageDownKeys - keyCode
+    fun setPageDownKey(keyCode: Int?) {
+        val base = com.github.gezimos.inkos.helper.PageKeyRouter.defaultDownKeys
+        val next = if (keyCode == null) base else base + keyCode
         prefs.pageDownKeys = next
         _homeUiState.value = _homeUiState.value.copy(pageDownKeys = next)
     }
