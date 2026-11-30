@@ -22,8 +22,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import com.github.gezimos.inkos.ui.compose.onPageKeys
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gezimos.inkos.R
+import com.github.gezimos.inkos.style.LocalPrefs
 import com.github.gezimos.inkos.style.SettingsTheme
 import com.github.gezimos.inkos.style.Theme
 import com.github.gezimos.inkos.style.rememberScreenScale
@@ -104,20 +109,13 @@ internal fun WidgetAppListContent(
             onNext = { page = (page + 1).coerceAtMost(gesturePageCount.get() - 1) },
             arrowsPage = true
         )
-        // 第一次 DOWN 就要落到列表第一条。
-        // 不这么做的话：焦点为空时第一下 DOWN 会被 Compose 的初始焦点规则给页头返回键，
-        // 第二下落到搜索框，第三下才进列表（实测如此）。挂 preview 是因为它必须走在遍历之前；
-        // 只在这一个条件下消费，其余情况一律放行，所以不会破坏页头/搜索框的正常可达性
-        // ——从第一条按 UP 仍然能回到搜索框。
-        .onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            if (event.key.nativeKeyCode != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return@onPreviewKeyEvent false
-            if (focusedRow >= 0 || apps.isEmpty()) return@onPreviewKeyEvent false
-            focusSeq += 1
-            focusRequest = focusSeq to 0
-            focusedRow = 0
-            true
-        }
+        // 「第一次 DOWN 就落到列表首条」**尚未实现**，这里刻意不留拦截代码。
+        // 试过在 preview 层拦下第一次 DOWN 并 requestFocus(第 0 行)：实测请求焦点不落地
+        // （翻页后的同类请求却能成功），而拦截本身已经把 DOWN 吞掉了，结果是
+        // 「按几下都进不了列表」——比原来的「要按三下」更糟，所以回退。
+        // 剩下的真问题是遍历顺序：焦点为空时 Compose 的初始焦点会先给页头返回键、
+        // 再给搜索框，第三下才到列表。要治它得改遍历优先级（traversalBefore /
+        // focusProperties），而不是拦按键。
         .pointerInput(apps.size, swipeThreshold) {
         var dragX = 0f
         detectDragGestures(
@@ -280,11 +278,19 @@ private fun WidgetAppRowAsync(
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
     val inverse = Theme.colors.background
     val textColor = Theme.colors.text
+    val density = LocalDensity.current
+    // 文字岛形状跟随用户设置，和主页/抽屉用同一个来源
+    val prefsShape = LocalPrefs.current?.textIslandsShape ?: 0
     LaunchedEffect(isFocused) { if (isFocused) onFocused(rowIndex) }
-    // 翻页之后把焦点接到新页的指定行（序号变化才重新触发，否则连续翻两页会没反应）
+    // 翻页之后把焦点接到新页的指定行（序号变化才重新触发，否则连续翻两页会没反应）。
+    // 必须先等一帧：对**已经存在**的行立刻 requestFocus() 会失败（实测第一次 DOWN 走这条时
+    // 焦点根本没落地，而翻页后的同一段代码却成功——差别就在翻页时行是新组合）。
     LaunchedEffect(focusRequest) {
         if (focusRequest?.second == rowIndex) {
-            try { requester.requestFocus() } catch (_: Exception) {}
+            try {
+                withFrameNanos { }
+                requester.requestFocus()
+            } catch (_: Exception) {}
         }
     }
     Row(
@@ -303,18 +309,27 @@ private fun WidgetAppRowAsync(
                 app.appLabel, style = style,
                 color = if (isFocused) inverse else textColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                // 焦点岛贴着文字，不铺满整行。整行版实测是 141×733 px，粗到像选中了半屏；
-                // 主页收藏的焦点岛就是文字尺寸，这里向它看齐。
-                // inset 与 outerVertical 配平后块高 = 文字高，outerHorizontal 给左右各留一点。
-                modifier = with(SettingsComposable) {
-                    Modifier.pillHighlight(
-                        isHighlighted = isFocused,
-                        inset = 4.dp,
-                        color = textColor,
-                        outerHorizontal = 8.dp,
-                        outerVertical = 4.dp
-                    )
-                }
+                // 焦点岛尺寸照主页收藏与应用抽屉的同一套做法（HomeUI.kt:3965-3983、
+                // AppsUI.kt:1124-1138）：高度就是标签节点自己量出来的高度，不写任何常量；
+                // 只在左右各扩 pad，圆角走 ShapeHelper.getCornerRadius(textIslandsShape, …)，
+                // 这样它跟随用户的文字岛形状设置，而不是被钉死成一个胶囊。
+                modifier = Modifier
+                    .graphicsLayer(clip = false)
+                    .drawBehind {
+                        if (isFocused) {
+                            val pad = with(density) { 8.dp.toPx() }
+                            drawRoundRect(
+                                color = textColor,
+                                topLeft = Offset(-pad, 0f),
+                                size = Size(size.width + pad * 2f, size.height),
+                                cornerRadius = ShapeHelper.getCornerRadius(
+                                    textIslandsShape = prefsShape,
+                                    height = size.height,
+                                    density = density
+                                )
+                            )
+                        }
+                    }
             )
         }
         Text(
@@ -352,6 +367,10 @@ internal fun WidgetListContent(app: AppWidgetHelper.WidgetApp, appWidgetHelper: 
                     val rowFocused by rowInteraction.collectIsFocusedAsState()
                     val rowTextColor = Theme.colors.text
                     val rowInverse = Theme.colors.background
+                    // drawBehind 里不能读 CompositionLocal（那不是组合上下文），先取出来
+                    val rowDensity = LocalDensity.current
+                    val rowPadPx = with(rowDensity) { 8.dp.toPx() }
+                    val rowShape = LocalPrefs.current?.textIslandsShape ?: 0
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -362,16 +381,23 @@ internal fun WidgetListContent(app: AppWidgetHelper.WidgetApp, appWidgetHelper: 
                         Box {
                             Text(label, style = SettingsTheme.typography.header, fontWeight = FontWeight.Medium,
                                 color = if (rowFocused) rowInverse else rowTextColor,
-                                // 同应用列表：焦点岛贴文字，不铺满整行
-                                modifier = with(SettingsComposable) {
-                                    Modifier.pillHighlight(
-                                        isHighlighted = rowFocused,
-                                        inset = 4.dp,
-                                        color = rowTextColor,
-                                        outerHorizontal = 8.dp,
-                                        outerVertical = 4.dp
-                                    )
-                                })
+                                // 同上：高度取节点自身，圆角跟随文字岛设置
+                                modifier = Modifier
+                                    .graphicsLayer(clip = false)
+                                    .drawBehind {
+                                        if (rowFocused) {
+                                            drawRoundRect(
+                                                color = rowTextColor,
+                                                topLeft = Offset(-rowPadPx, 0f),
+                                                size = Size(size.width + rowPadPx * 2f, size.height),
+                                                cornerRadius = ShapeHelper.getCornerRadius(
+                                                    textIslandsShape = rowShape,
+                                                    height = size.height,
+                                                    density = rowDensity
+                                                )
+                                            )
+                                        }
+                                    })
                         }
                         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                             preview?.let { Image(it, label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
