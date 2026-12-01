@@ -884,6 +884,17 @@ class AppsFragment : Fragment() {
                                             azFilterSelectedIndex = state.azFilterSelectedIndex,
                                             onAzFilterIndexChange = { index ->
                                                 state.azFilterSelectedIndex = index
+                                                // 上下键在索引条上**移动即生效**，不用再按确认（2026-12-01 Merc 定）：
+                                                // 以前这里只更新下标，要 CENTER 走 onAzFilterActivate 才过滤，
+                                                // 键盘用户会看到"焦点在 M、列表还是 L"。
+                                                val letter = appsDrawer.azLetters.getOrNull(index)?.toString()
+                                                if (letter != null) {
+                                                    val newFilter = if (letter == "★") null else letter.firstOrNull()?.uppercaseChar()
+                                                    if (newFilter != state.azFilterLetter) {
+                                                        state.azFilterLetter = newFilter
+                                                        setCurrentPageSafe(0)
+                                                    }
+                                                }
                                             },
                                             azFilterSize = appsDrawer.azLetters.size,
                                             onAzFilterActivate = {
