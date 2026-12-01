@@ -803,10 +803,7 @@ fun HubScreen(
                 prefs = prefs,
                 tabs = categoryTabs,
                 selectedIndex = selectedCategoryIndex.intValue,
-                onTabSelected = { selectedCategoryIndex.intValue = it },
-                isDpadMode = isDpadMode,
-                isFocused = isDpadMode && focusZone.value == HubFocusZone.CATEGORY_TABS,
-                selectedDpadIndex = selectedCategoryIndex.intValue
+                onTabSelected = { selectedCategoryIndex.intValue = it }
             )
 
             Spacer(modifier = Modifier.height(12.dp.scaled(screenScale)))
@@ -961,10 +958,7 @@ private fun HubCategoryTabsRow(
     prefs: Prefs,
     tabs: List<CategoryTab>,
     selectedIndex: Int,
-    onTabSelected: (Int) -> Unit,
-    isDpadMode: Boolean,
-    isFocused: Boolean,
-    selectedDpadIndex: Int
+    onTabSelected: (Int) -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val tabCount = tabs.size
@@ -984,7 +978,6 @@ private fun HubCategoryTabsRow(
                     prefs = prefs,
                     tab = tab,
                     isSelected = index == selectedIndex,
-                    isDpadFocused = isFocused && index == selectedDpadIndex,
                     onClick = { onTabSelected(index) },
                     buttonSize = buttonSize
                 )
@@ -999,7 +992,6 @@ private fun HubCategoryIconButton(
     prefs: Prefs,
     tab: CategoryTab,
     isSelected: Boolean,
-    isDpadFocused: Boolean,
     onClick: () -> Unit,
     buttonSize: Dp = 40.dp
 ) {
@@ -1013,31 +1005,11 @@ private fun HubCategoryIconButton(
     }
     val bgColor = if (isSelected) Theme.colors.text else Theme.colors.background
     val iconTint = if (isSelected) Theme.colors.background else Theme.colors.text
-    val highlightColor = Theme.colors.text.copy(alpha = 0.3f)
-    val density = LocalDensity.current
     val iconSize = buttonSize * 0.5f
-    val highlightSizePx = with(density) { (buttonSize + 8.dp).toPx() }
 
     Box(
         modifier = Modifier
             .size(buttonSize)
-            .then(
-                if (isDpadFocused) {
-                    Modifier.drawBehind {
-                        val cornerRadius = when (textIslandsShape) {
-                            0 -> highlightSizePx / 2f
-                            1 -> with(density) { 8.dp.toPx() }
-                            else -> 0f
-                        }
-                        drawRoundRect(
-                            color = highlightColor,
-                            topLeft = Offset(-4.dp.toPx(), -4.dp.toPx()),
-                            size = Size(highlightSizePx, highlightSizePx),
-                            cornerRadius = CornerRadius(cornerRadius, cornerRadius)
-                        )
-                    }
-                } else Modifier
-            )
             .combinedClickable(
                 onClick = {
                     try { VibrationHelper.trigger(VibrationHelper.Effect.CLICK) } catch (_: Exception) {}
