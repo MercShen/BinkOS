@@ -878,7 +878,12 @@ class AppsFragment : Fragment() {
                                             onAzFilterFocusChange = { focused ->
                                                 state.azFilterFocused = focused
                                                 if (focused) {
-                                                    state.azFilterSelectedIndex = 0
+                                                    // 焦点重新进索引栏时落在**当前过滤的字母**上，
+                                                    // 不是永远回到 ★：列表已经筛到 H 了，块却跳回顶部，
+                                                    // 再按一下又会切回全部，用户得重新找位置（2026-12-01 Merc）。
+                                                    val current = state.azFilterLetter
+                                                    state.azFilterSelectedIndex = if (current == null) 0
+                                                        else appsDrawer.azLetters.indexOf(current).coerceAtLeast(0)
                                                 }
                                             },
                                             azFilterSelectedIndex = state.azFilterSelectedIndex,
