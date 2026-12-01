@@ -95,6 +95,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -3126,7 +3127,13 @@ fun Modifier.focusHalo(
 fun SheetTabRow(
     selectedIndex: Int,
     tabs: List<@Composable () -> Unit>,
-    onTabSelected: (Int) -> Unit
+    onTabSelected: (Int) -> Unit,
+    /**
+     * 焦点始终跟着选中的药丸走（进面板就落在当前 tab 上，切 tab 时焦点块一起跳）。
+     * 左右键**直接切 tab**的拦截由调用方在面板根做——那里能兜住"面板刚弹出、
+     * 焦点还没落进药丸"的那一两帧，见 showBottomWidgetSettings。
+     */
+    arrowSwitches: Boolean = false
 ) {
     val screenScale = rememberScreenScale()
     val context = LocalContext.current
@@ -3134,6 +3141,25 @@ fun SheetTabRow(
     val tabShape = remember { ShapeHelper.getRoundedCornerShape(textIslandsShape, pillRadius = 50.dp, roundedRadius = 4.dp) }
     val textColor = Theme.colors.text
     val bgColor = Theme.colors.background
+    // 每个药丸一个 requester：切 tab 时把焦点搬过去，视觉上就是"焦点块跟着选中项一起跳"。
+    // 选中态本身就是黑底白字，焦点不再额外画灰块，两种状态不会打架。
+    val requesters = remember { tabs.map { androidx.compose.ui.focus.FocusRequester() } }
+    /** 正在持焦的药丸下标（-1 = 焦点不在药丸行上，例如用户已经是按 DOWN 走到设置项了）。 */
+    var focusedTab by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    if (arrowSwitches) {
+        // 选中项一变就把焦点搬过去（含进面板第一次）。
+        // **逐帧重试**：面板刚弹出时 requestFocus 会连续落空（sheet 还在组合/动画），
+        // 一放弃就会"一进来按左右没反应、得先按一下方向键"。这里一直试到成功或超时。
+        androidx.compose.runtime.LaunchedEffect(selectedIndex) {
+            var tries = 0
+            while (tries < 300 && focusedTab != selectedIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))) {
+                val idx = selectedIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                runCatching { requesters[idx].requestFocus() }
+                androidx.compose.runtime.withFrameNanos { }
+                tries++
+            }
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -3147,7 +3173,12 @@ fun SheetTabRow(
                 modifier = Modifier
                     .weight(1f)
                     .height(36.dp.scaled(screenScale))
-                    .focusHalo(interactionSource, tabShape)
+                    .then(
+                        if (arrowSwitches) Modifier
+                            .focusRequester(requesters[index])
+                            .onFocusEvent { state -> if (state.isFocused) focusedTab = index }
+                        else Modifier.focusHalo(interactionSource, tabShape)
+                    )
                     .border(1.5.dp.scaled(screenScale), textColor, tabShape)
                     .background(if (selected) textColor else Color.Transparent, tabShape)
                     .clip(tabShape)

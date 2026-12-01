@@ -66,6 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,7 +105,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.filled.Add
 object EditModeHelper {
-    
+
     /** 交互极速刷新的 token：编辑模式 */
     private const val TOKEN_EDIT_MODE = "edit_mode"
 
@@ -762,9 +765,33 @@ fun showDateSettings(context: Context, fragment: Fragment, prefs: Prefs, initial
                 text = widgetTabDesc,
                 modifier = Modifier.padding(bottom = 8.dp.scaled(screenScale))
             )
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Column(
+                modifier = Modifier.onPreviewKeyEvent { event ->
+                    // 药丸行语义：左右键**直接切 tab**，不等确认键（2026-12-01 Merc 定）。
+                    // 拦截放在面板根而不是药丸行上：面板刚弹出的头一两帧里焦点还没落进药丸，
+                    // 挂在药丸行的 preview 会收不到键，用户"一进来就按左右"就没反应（实测）。 root 能兜住。
+                    // 本面板三页的内容都是 SettingRow（点开才弹二级对话框），没有内联的水平控件，
+                    // 所以在这里吃掉左右键是安全的；将来若往页内加 stepper，要先把它放行。
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.nativeKeyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (selectedTabIndex.value > 0) selectedTabIndex.value -= 1
+                            true // 到边界也吃掉，别让焦点跑出面板
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (selectedTabIndex.value < 2) selectedTabIndex.value += 1
+                            true
+                        }
+                        else -> false
+                    }
+                },
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 SheetTabRow(
                     selectedIndex = selectedTabIndex.value,
+                    // 焦点块跟着选中项走（进面板落在当前 tab、切 tab 时一起跳）。
+                    // 左右键的拦截在上一层的面板根，见那里的注释。
+                    arrowSwitches = true,
                     tabs = listOf(
                         { Icon(imageVector = Icons.Rounded.Checklist, contentDescription = stringResource(R.string.tab_function), ) },
                         { Icon(imageVector = Icons.Rounded.TextFields, contentDescription = stringResource(R.string.tab_style), ) },
