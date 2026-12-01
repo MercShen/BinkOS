@@ -1320,6 +1320,10 @@ class AppsFragment : Fragment() {
                                         try { com.github.gezimos.inkos.helper.utils.VibrationHelper.trigger(com.github.gezimos.inkos.helper.utils.VibrationHelper.Effect.AZ_FILTER) } catch (_: Exception) {}
                                         try {
                                             state.privateSpaceFilter = false
+                                            // 触摸也要把键盘索引同步到同一格：否则键盘焦点还停在旧字母上，
+                                            // dpad 块和触摸块会同时亮（2026-12-01 Merc：「混着用时出现两个焦点块」）。
+                                            val touchedIdx = azLetters.indexOf(letter.firstOrNull() ?: '★')
+                                            if (touchedIdx >= 0) state.azFilterSelectedIndex = touchedIdx
                                             val newFilter = if (letter == "★") null else letter.firstOrNull()?.uppercaseChar()
                                             if (newFilter != state.azFilterLetter) {
                                                 state.azFilterLetter = newFilter
@@ -1331,6 +1335,11 @@ class AppsFragment : Fragment() {
                                     onTouchEnd = { finalLetter ->
                                         try { com.github.gezimos.inkos.helper.utils.VibrationHelper.trigger(com.github.gezimos.inkos.helper.utils.VibrationHelper.Effect.SOFT) } catch (_: Exception) {}
                                         try {
+                                            if (finalLetter != null) {
+                                                // 同上：触摸收尾也把键盘索引对齐到这一格
+                                                val touchedIdx = azLetters.indexOf(finalLetter.firstOrNull() ?: '★')
+                                                if (touchedIdx >= 0) state.azFilterSelectedIndex = touchedIdx
+                                            }
                                             val newFilter = if (finalLetter == null || finalLetter == "★") null else finalLetter.firstOrNull()?.uppercaseChar()
                                             if (newFilter != state.azFilterLetter) {
                                                 state.azFilterLetter = newFilter
