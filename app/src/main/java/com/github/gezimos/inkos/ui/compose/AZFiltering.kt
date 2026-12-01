@@ -201,11 +201,14 @@ fun AZSidebar(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     letters.forEachIndexed { idx, ch ->
-                        // 只有**焦点真的落在索引栏上**（调用方传了 dpadSelectedIndex）才画激活块。
-                        // 以前用 selectedIdx 判断，而它在无焦点时会回退到 internalSelectedIdx
-                        // （初始 0 = 第一个字母），于是刚进抽屉索引栏就已经亮着一块，按右进入索引
-                        // 反而看不出任何变化（2026-12-01 Merc 反馈）。
-                        val isActive = dpadSelectedIndex != null && idx == selectedIdx && !isPrivateSpaceActive
+                        // 焦点块出现两种情形，缺一不可：
+                        //  ① 键盘焦点停在这一格（调用方传了 dpadSelectedIndex）；
+                        //  ② 触摸选过这个字母（selectedLetter 非空）。
+                        // 刚进抽屉时两者都不成立，索引栏是干净的（2026-12-01 Merc：进入时不应有块）；
+                        // 但触摸选完字母必须保留高亮（同日第二次反馈：改掉键盘那处后触摸的块没了）。
+                        val activeByDpad = dpadSelectedIndex != null && idx == selectedIdx
+                        val activeByTouch = selectedLetter != null && ch == selectedLetter
+                        val isActive = (activeByDpad || activeByTouch) && !isPrivateSpaceActive
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
