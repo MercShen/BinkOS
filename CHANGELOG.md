@@ -2,7 +2,19 @@
 
 Bink OS releases use `bink-vX.Y.Z` tags. Historical Bink OS release notes are available on [GitHub Releases](https://github.com/MercShen/BinkOS/releases).
 
-## v0.3.0 — unreleased
+## v0.3.0 — 2026-12-01
+
+### Home and app drawer
+- Home favourites stop shifting sideways when the D-pad moves onto them, and the focus block is no longer clipped where the list meets the screen edge. The label used to gain side padding the moment a row was selected while the block also expanded outward, so the letters jumped by one padding every time focus arrived.
+- The app drawer no longer cuts off the last row of a page: the row height was estimated a little short, and a cached value kept the wrong count even after the font size changed.
+- The A-Z sidebar lists only letters that actually have apps, instead of leaving dead entries you could press for an empty list. It also stops lighting a letter before you enter it; moving the cursor filters the list straight away without the centre key; a letter picked by touch keeps its highlight; mixing touch and keys leaves a single marker; and coming back to the sidebar puts the cursor on the letter you are already filtered to rather than jumping to the top.
+- The widget picker keeps its app and widget counts readable while a row holds focus; they used to invert into the highlight and disappear.
+
+### Settings and edit panels
+- Settings pages turn real pages: each page is packed a whole row at a time, a section header never ends up alone on a page, and the focus block hugs the text instead of the full row box. The pages no longer report an extra empty page at the end.
+- Every edit panel switches tabs on Left/Right immediately, without pressing the centre key first, and the focus block travels with the selected pill; Up/Down still walks only the list below. Panels whose page holds a horizontal card row keep Left/Right for those cards.
+- Paged card rows flip pages with the D-pad: Right on the last card opens the next page and puts the focus block on its first card, Left on the first card goes back and lands on the previous page's last card. This covers the icon style row and the badge-indicator and shortcut-icon pickers.
+- Pressing Back or Escape in a picker opened from a settings row returns to the panel you came from, with the same tab, instead of closing every sheet at once.
 
 ### Wallpapers
 - Custom wallpapers now carry a permanent trash button in the corner of the preview. Press it — tap it or move the D-pad onto it and press the centre key — and a confirmation asks before the entry leaves the gallery; the image file on the device is never touched. Previously the only way to reach removal was a long press on the preview, which no keyboard can do, and the button stayed hidden until you did it right. The centre key still applies the selected wallpaper directly.
@@ -30,6 +42,11 @@ Bink OS releases use `bink-vX.Y.Z` tags. Historical Bink OS release notes are av
 - Smart Refresh Mode now gives the refresh mode back. Switching it on remembers whichever refresh mode Bink OS had at that moment, works from Regal while it is on, and drops to Extreme while you drag; switching it off restores the mode you were on before. It used to leave the package on Regal permanently: the read meant to know the previous mode never worked (the vendor policy object exposes `getRefreshMode()`, not a `refreshMode` field), and the code wrote Regal anyway on every launch. If the current mode cannot be read the switch now refuses to turn on, rather than making the device hard to restore; turning it off no longer overwrites a mode you changed yourself in the vendor menu, and no longer strands the app in Extreme if you switch it off mid-drag.
 - The short-swipe area editor gained −/+ rows for both boundaries, 8dp a step, so the area can be set precisely instead of only by dragging a handle. Keypad-only phones never need this screen at all — a short swipe is a touch gesture, and there is none — so the defaults are left as the answer there; the steppers are for devices that have both.
 - Every Directional wipe (opening a screen, closing it, home paging) now holds its animation window for 350 ms instead of 280 ms, so the wipe shows up reliably when leaving the app drawer with the edge-back gesture. On-device HAL logs show the panel's next Regal full refresh can arrive only after the previous panel commit finishes, which the old window sometimes missed; 300 ms already dropped wipes again, and 325 ms still leaked occasionally in daily use, so 350 ms is now the shortest stable window.
+
+### Compatibility
+- Package: `app.binkos`; version name `0.3.0`, version code `13`.
+- Android 8.0+ (API 26); Bigme-specific integration requires supported vendor APIs.
+- Signed with the existing Bink OS release key; install over an earlier signed release without uninstalling.
 
 ## v0.2.9 — 2026-11-24
 
