@@ -427,8 +427,11 @@ private fun WidgetAppRowAsync(
         }
         Text(
             "${app.widgets.size}", style = style,
-            // 数字本来比标签淡（0.5），反色时也要保持"次要"层级，否则翻页时数字会抢焦点
-            color = if (isFocused) inverse.copy(alpha = 0.7f) else textColor.copy(alpha = 0.5f)
+            // 数量**不能**跟着反色：焦点岛只画在左边那一块标签文字上（贴文字规则），
+            // 数量被 weight(1f) 顶到行尾、落在岛外的背景上，反色成背景色就成了白底白字，
+            // 表现为「选中某项后组件数量整个消失」（2026-12-01 Merc 反馈）。
+            // 保持原来的淡色：它本来就不是当前行的主体，聚焦时也不抢焦点。
+            color = textColor.copy(alpha = 0.5f)
         )
     }
 }
@@ -496,7 +499,8 @@ internal fun WidgetListContent(app: AppWidgetHelper.WidgetApp, appWidgetHelper: 
                             preview?.let { Image(it, label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
                         }
                         Text("${provider.minWidth}×${provider.minHeight} dp", fontSize = 11.sp,
-                            color = if (rowFocused) rowInverse.copy(alpha = 0.7f) else rowTextColor.copy(alpha = 0.5f))
+                            // 同上：岛只盖住上面的小部件名，这行尺寸在岛外，反色就成了白底白字
+                            color = rowTextColor.copy(alpha = 0.5f))
                     }
                 }
             }
