@@ -37,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -2586,6 +2587,23 @@ fun IconStylePickerSheet(
         val pageCount = ((options.size + visibleCount - 1) / visibleCount).coerceAtLeast(1)
         val initialPage = (selectedIdx / visibleCount).coerceIn(0, pageCount - 1)
         var currentPage by remember(pageCount) { mutableIntStateOf(initialPage) }
+        // 方向键翻页：焦点在当前页**最后一张**卡上再按右 → 翻到下一页并把焦点放到新页第一张；
+        // 在每页**第一张**上按左 → 翻回上一页、焦点落在上一页最后一张（2026-12-01 Merc）。
+        // 页内其它位置放行给 Compose 的焦点遍历，所以页内左右移动、页间翻页都不需要确认键。
+        val cardRequesters = remember { options.map { FocusRequester() } }
+        var pendingFocusIndex by remember { mutableIntStateOf(-1) }
+        LaunchedEffect(pendingFocusIndex, currentPage) {
+            val target = pendingFocusIndex
+            if (target < 0) return@LaunchedEffect
+            var tries = 0
+            // 翻页后新页的卡片要等一帧才组合出来，逐帧重试到成功或超时
+            while (tries < 60) {
+                if (runCatching { cardRequesters[target].requestFocus() }.isSuccess) break
+                androidx.compose.runtime.withFrameNanos { }
+                tries++
+            }
+            pendingFocusIndex = -1
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
         if (sampleFavorite != null) {
             Row(
@@ -2700,6 +2718,38 @@ fun IconStylePickerSheet(
                 Column(
                     modifier = Modifier
                         .width(cardWidth)
+                        .focusRequester(cardRequesters[index])
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionRight -> {
+                                    if (index < end - 1) {
+                                        false // 本页还有下一张：交给焦点遍历
+                                    } else {
+                                        if (currentPage < pageCount - 1) {
+                                            val nextPage = currentPage + 1
+                                            currentPage = nextPage
+                                            pendingFocusIndex = (nextPage * visibleCount).coerceAtMost(options.size - 1)
+                                        }
+                                        true // 最后一页也吃掉，别把键漏出去切 tab
+                                    }
+                                }
+                                Key.DirectionLeft -> {
+                                    if (index > start) {
+                                        false
+                                    } else {
+                                        if (currentPage > 0) {
+                                            val prevPage = currentPage - 1
+                                            currentPage = prevPage
+                                            pendingFocusIndex = (prevPage * visibleCount + visibleCount - 1)
+                                                .coerceAtMost(options.size - 1)
+                                        }
+                                        true
+                                    }
+                                }
+                                else -> false
+                            }
+                        }
                         .focusHalo(cardInteraction, cardShape)
                         .clip(cardShape)
                     .border(1.5.dp.scaled(screenScale), textColor, cardShape)
