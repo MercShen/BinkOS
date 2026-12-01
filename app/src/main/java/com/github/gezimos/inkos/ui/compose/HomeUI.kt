@@ -3944,7 +3944,12 @@ private fun HomeAppButton(
                     }
                 }
 
-                val notificationRipplePad = if (showTextIslands || (showDpadMode && isSelected)) with(density) { highlightPaddingPx.toDp() } else 0.dp
+                // 常驻文字岛（showTextIslands）需要给文字留出左右内边距，岛画在外围也不动文字；
+                // 但 **D-pad 选中时不能加这个 padding**：drawBehind 已经向左右各扩了 highlightPaddingPx，
+                // 再加 padding 会把文字和岛整体右移 8dp——焦点在 app 之间移动时字母会左右跳
+                //（2026-12-01 Merc：「主屏 app 被选中前后字母像素位置会偏移」，App Drawer 就没有这个毛病
+                // 是因为 AppItem 只用 drawBehind 外扩、不加 padding）。
+                val notificationRipplePad = if (showTextIslands) with(density) { highlightPaddingPx.toDp() } else 0.dp
 
                 Layout(
                     modifier = Modifier
@@ -4178,7 +4183,9 @@ private fun HomeAppButton(
                 }
 
                 // App label container (with its own ripple)
-                val ripplePad = if (showTextIslands || (showDpadMode && isSelected)) with(density) { highlightPaddingPx.toDp() } else 0.dp
+                // 同上一处：只有常驻文字岛才加内边距，D-pad 选中时靠 drawBehind 外扩，不加 padding，
+                // 否则文字会随焦点左右跳（2026-12-01 Merc）。
+                val ripplePad = if (showTextIslands) with(density) { highlightPaddingPx.toDp() } else 0.dp
                 Box(
                     modifier = Modifier
                         .padding(
