@@ -429,7 +429,11 @@ class AppsRepository(application: Application) {
                     psApps = emptyList()
                 }
 
-                val azLetters = computeAzLetters(regularApps)
+                val localizedRegularApps = localizeInternalShortcutLabels(regularApps)
+                // 索引字母必须按**本地化之后**的标签算：localizeInternalShortcutLabels 会改写
+                // 内部快捷方式的 activityLabel（"Shortcut: xxx" → "Hub" / "Recents" …），
+                // 用改写前的列表算就会留下一个列表里根本没有的字母（2026-12-01 Merc：空白 Z 索引）。
+                val azLetters = computeAzLetters(localizedRegularApps)
 
                 // 旧 generation 的结果不许覆盖已发布的新结果（visible/hidden 各自独立比较）
                 val publishedGeneration =
@@ -439,8 +443,7 @@ class AppsRepository(application: Application) {
                 }
                 // Update State
                 if (!includeHiddenApps) {
-                    val localized = localizeInternalShortcutLabels(regularApps)
-                    _appList.value = localized
+                    _appList.value = localizedRegularApps
                     _privateSpaceApps.value = localizeInternalShortcutLabels(psApps)
                     _azLetters.value = azLetters
                 } else {
