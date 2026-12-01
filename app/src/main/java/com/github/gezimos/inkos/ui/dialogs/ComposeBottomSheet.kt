@@ -2983,6 +2983,23 @@ fun ShortcutIconPickerSheet(
         var dragX by remember { mutableStateOf(0f) }
         val totalSpacing = spacing * (perPage - 1)
         val cardWidth = (maxWidth - totalSpacing) / perPage
+        val pageItems = pages.getOrNull(pageIndex).orEmpty()
+        // 方向键翻页：与图标样式卡片行一致（2026-12-01）——焦点在本页最后一张按右翻到下一页
+        // 并落到新页第一张；在本页第一张按左翻回上一页并落到上一页最后一张。页内交给焦点遍历。
+        val cardRequesters = remember { icons.map { FocusRequester() } }
+        var pendingFocusIndex by remember { mutableIntStateOf(-1) }
+        LaunchedEffect(pendingFocusIndex, pageIndex) {
+            val target = pendingFocusIndex
+            if (target < 0) return@LaunchedEffect
+            var tries = 0
+            // 翻页后新页卡片要等一帧才组合出来，逐帧重试到成功或超时
+            while (tries < 60) {
+                if (runCatching { cardRequesters[target].requestFocus() }.isSuccess) break
+                androidx.compose.runtime.withFrameNanos { }
+                tries++
+            }
+            pendingFocusIndex = -1
+        }
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -3005,8 +3022,7 @@ fun ShortcutIconPickerSheet(
                     },
                 horizontalArrangement = Arrangement.spacedBy(spacing)
             ) {
-                val pageItems = pages.getOrNull(pageIndex).orEmpty()
-                pageItems.forEach { icon ->
+                pageItems.forEachIndexed { pagePos, icon ->
                     val index = icons.indexOf(icon)
                     val isSelected = index == selectedIdx
                     val fg = if (isSelected) bgColor else textColor
@@ -3014,6 +3030,38 @@ fun ShortcutIconPickerSheet(
                     Column(
                         modifier = Modifier
                             .width(cardWidth)
+                            .focusRequester(cardRequesters[index])
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (event.key) {
+                                    Key.DirectionRight -> {
+                                        if (pagePos < pageItems.size - 1) {
+                                            false // 本页还有下一张：交给焦点遍历
+                                        } else {
+                                            if (pageIndex < pageCount - 1) {
+                                                val nextPage = pageIndex + 1
+                                                pageIndex = nextPage
+                                                pendingFocusIndex = (nextPage * perPage).coerceAtMost(icons.size - 1)
+                                            }
+                                            true // 最后一页也吃掉，别把键漏出去切 tab
+                                        }
+                                    }
+                                    Key.DirectionLeft -> {
+                                        if (pagePos > 0) {
+                                            false
+                                        } else {
+                                            if (pageIndex > 0) {
+                                                val prevPage = pageIndex - 1
+                                                pageIndex = prevPage
+                                                pendingFocusIndex = (prevPage * perPage + perPage - 1)
+                                                    .coerceAtMost(icons.size - 1)
+                                            }
+                                            true
+                                        }
+                                    }
+                                    else -> false
+                                }
+                            }
                             .focusHalo(cardInteraction, cardShape)
                             .clip(cardShape)
                             .border(1.5.dp.scaled(screenScale), textColor, cardShape)
@@ -3495,6 +3543,23 @@ fun BadgeIndicatorPickerSheet(
         var dragX by remember { mutableStateOf(0f) }
         val totalSpacing = spacing * (perPage - 1)
         val cardWidth = (maxWidth - totalSpacing) / perPage
+        val pageItems = pages.getOrNull(pageIndex).orEmpty()
+        // 方向键翻页：与图标样式卡片行一致（2026-12-01）——焦点在本页最后一张按右翻到下一页
+        // 并落到新页第一张；在本页第一张按左翻回上一页并落到上一页最后一张。页内交给焦点遍历。
+        val cardRequesters = remember { indicators.map { FocusRequester() } }
+        var pendingFocusIndex by remember { mutableIntStateOf(-1) }
+        LaunchedEffect(pendingFocusIndex, pageIndex) {
+            val target = pendingFocusIndex
+            if (target < 0) return@LaunchedEffect
+            var tries = 0
+            // 翻页后新页卡片要等一帧才组合出来，逐帧重试到成功或超时
+            while (tries < 60) {
+                if (runCatching { cardRequesters[target].requestFocus() }.isSuccess) break
+                androidx.compose.runtime.withFrameNanos { }
+                tries++
+            }
+            pendingFocusIndex = -1
+        }
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -3517,8 +3582,7 @@ fun BadgeIndicatorPickerSheet(
                     },
                 horizontalArrangement = Arrangement.spacedBy(spacing)
             ) {
-                val pageItems = pages.getOrNull(pageIndex).orEmpty()
-                pageItems.forEach { indicator ->
+                pageItems.forEachIndexed { pagePos, indicator ->
                     val index = indicators.indexOf(indicator)
                     val isSelected = index == selectedIdx
                     val fg = if (isSelected) bgColor else textColor
@@ -3526,6 +3590,38 @@ fun BadgeIndicatorPickerSheet(
                     Column(
                         modifier = Modifier
                             .width(cardWidth)
+                            .focusRequester(cardRequesters[index])
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (event.key) {
+                                    Key.DirectionRight -> {
+                                        if (pagePos < pageItems.size - 1) {
+                                            false // 本页还有下一张：交给焦点遍历
+                                        } else {
+                                            if (pageIndex < pageCount - 1) {
+                                                val nextPage = pageIndex + 1
+                                                pageIndex = nextPage
+                                                pendingFocusIndex = (nextPage * perPage).coerceAtMost(indicators.size - 1)
+                                            }
+                                            true // 最后一页也吃掉，别把键漏出去切 tab
+                                        }
+                                    }
+                                    Key.DirectionLeft -> {
+                                        if (pagePos > 0) {
+                                            false
+                                        } else {
+                                            if (pageIndex > 0) {
+                                                val prevPage = pageIndex - 1
+                                                pageIndex = prevPage
+                                                pendingFocusIndex = (prevPage * perPage + perPage - 1)
+                                                    .coerceAtMost(indicators.size - 1)
+                                            }
+                                            true
+                                        }
+                                    }
+                                    else -> false
+                                }
+                            }
                             .focusHalo(cardInteraction, cardShape)
                             .clip(cardShape)
                             .border(1.5.dp.scaled(screenScale), textColor, cardShape)
