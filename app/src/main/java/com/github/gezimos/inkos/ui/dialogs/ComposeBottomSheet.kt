@@ -210,9 +210,13 @@ class ComposeBottomSheetHost(private val activity: Activity) {
     fun dismiss(suppressCallback: Boolean = false) {
         pendingShow?.let { showHandler.removeCallbacks(it) }
         pendingShow = null
-        if (suppressCallback) onDismissed = null
         activeHosts.removeAll { it.get() == this || it.get() == null }
         val wasShowing = composeView != null
+        // 只有**真的关掉一层正在显示的 sheet** 时才清回调。面板 show() 会把所有 host
+        // （含尚未显示的）dismiss(suppress=true) 一遍；若这里无条件清，dialogManager 为
+        // 「子 sheet 关掉后重开父面板」设的 onDismissed 会在父面板弹出时就被抹掉，
+        // 子 sheet 再按返回就什么都不重开（2026-12-01 实测：徽标指示符选择器返回直接回桌面）。
+        if (suppressCallback && wasShowing) onDismissed = null
         presentationSlot.cancel(this)
         if (insetsListener != null) {
             try { activity.window.decorView.setOnApplyWindowInsetsListener(null) } catch (_: Exception) {}

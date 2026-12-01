@@ -134,6 +134,7 @@ pwsh -NoProfile -File ./tools/automate.ps1 -Dest status -Serial $SERIAL -AdbPath
 - HOME依赖入口会先回主屏并等待；“设置→edit_apps”不能静默无效，应打开正确Tab或报告rejected。
 - 返回、HOME、快速两请求、离开Activity分别回归；不以随意post延迟证明旧窗口销毁。
 - 子页面返回可能保留或重置Tab，按实际契约记录，不泛化所有sheet。
+- **子 sheet 的 BACK/ESC = 退一级**（2026-12-01 定）：从设置行打开的选择器（徽标指示符、快捷方式图标、字体选择器等）按 BACK 回到**原面板**（同 tab），面板本身再按 BACK 才关闭。实现靠 `ComposeDialogManager.onAfterDismiss` → 重开父面板；注意 `ComposeBottomSheetHost.dismiss` 只在**真的关掉一层可见 sheet** 时才清回调，否则面板 show() 预清理未显示的 host 时会把回调抹掉（2026-12-01 踩过：选完指示符按返回直接回桌面）。
 
 **药丸行的键盘语义（2026-12-01 定，全部编辑面板统一）**：
 
