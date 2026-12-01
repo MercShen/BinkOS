@@ -3944,12 +3944,19 @@ private fun HomeAppButton(
                     }
                 }
 
-                // 常驻文字岛（showTextIslands）需要给文字留出左右内边距，岛画在外围也不动文字；
-                // 但 **D-pad 选中时不能加这个 padding**：drawBehind 已经向左右各扩了 highlightPaddingPx，
-                // 再加 padding 会把文字和岛整体右移 8dp——焦点在 app 之间移动时字母会左右跳
-                //（2026-12-01 Merc：「主屏 app 被选中前后字母像素位置会偏移」，App Drawer 就没有这个毛病
-                // 是因为 AppItem 只用 drawBehind 外扩、不加 padding）。
+                // 常驻文字岛（showTextIslands）需要给文字留出左右内边距，岛画在外围也不动文字。
                 val notificationRipplePad = if (showTextIslands) with(density) { highlightPaddingPx.toDp() } else 0.dp
+                // 焦点岛向左右各外扩 highlightPaddingPx：直接画会超出节点边界被裁（左侧变直角）。
+                // 恒定的解法：每个 label 都留出这点空间（padding），再按**对齐方向**把节点位移同样的量——
+                // 文字位置与是否聚焦无关，岛也永远有地方画。只加 padding 不移回去＝字母随焦点跳；
+                // 只去 padding＝岛被裁（2026-12-01 Merc 前后两条反馈）。
+                // 位移方向必须跟对齐一致：左对齐左移、右对齐右移、居中不动，否则三种对齐里会把文字推偏。
+                val labelRoom = with(density) { highlightPaddingPx.toDp() }
+                val roomShift = when (gravity) {
+                    0 -> -labelRoom   // Gravity.START
+                    2 -> labelRoom    // Gravity.END
+                    else -> 0.dp      // 居中
+                }
 
                 Layout(
                     modifier = Modifier
@@ -3958,6 +3965,10 @@ private fun HomeAppButton(
                             start = if (!isRightAligned && hasIcon) 10.dp else 0.dp,
                             end = if (isRightAligned && hasIcon) 10.dp else 0.dp
                         )
+                        // 顺序要紧：offset 在外层先位移，padding 在内层再把内容推回原位。
+                        // 反过来写（padding 在外）时 offset 只抵消了内缩，节点边界没动，岛照样被裁。
+                        .offset(x = roomShift)
+                        .padding(horizontal = labelRoom + notificationRipplePad)
                         .height(appNameHeight)
                         .graphicsLayer(clip = false),
                     content = {
@@ -4183,16 +4194,23 @@ private fun HomeAppButton(
                 }
 
                 // App label container (with its own ripple)
-                // 同上一处：只有常驻文字岛才加内边距，D-pad 选中时靠 drawBehind 外扩，不加 padding，
-                // 否则文字会随焦点左右跳（2026-12-01 Merc）。
+                // 同上一处：恒定留出焦点岛所需的空间，再按对齐方向位移回来，文字位置与焦点无关（2026-12-01 Merc）。
                 val ripplePad = if (showTextIslands) with(density) { highlightPaddingPx.toDp() } else 0.dp
+                val labelRoom = with(density) { highlightPaddingPx.toDp() }
+                val roomShift = when (gravity) {
+                    0 -> -labelRoom
+                    2 -> labelRoom
+                    else -> 0.dp
+                }
                 Box(
                     modifier = Modifier
                         .padding(
                             start = if (!isRightAligned && hasIcon) 10.dp else 0.dp,
                             end = if (isRightAligned && hasIcon) 10.dp else 0.dp
                         )
-                        .padding(horizontal = ripplePad)
+                        // 同上：offset 在外、padding 在内，节点边界跟着位移，岛才不会被父边界裁掉
+                        .offset(x = roomShift)
+                        .padding(horizontal = labelRoom + ripplePad)
                         .graphicsLayer(clip = false)
                         .drawBehind {
                             if (isFocused || showTextIslands) {
