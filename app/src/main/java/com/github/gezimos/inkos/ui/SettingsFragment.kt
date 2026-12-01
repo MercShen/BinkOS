@@ -848,7 +848,6 @@ class SettingsFragment : Fragment() {
                 titleFontSize = titleFontSize,
                 onClick = { navigateTo(SettingsRoute.Support) },
             )
-            Spacer(modifier = Modifier.height(16.dp))
     }
 
     // ==================================================================
@@ -2564,7 +2563,6 @@ class SettingsFragment : Fragment() {
             SettingsSwitch(text = stringResource(R.string.edge_swipe_back), fontSize = titleFontSize,
                 description = stringResource(R.string.desc_edge_swipe),
                 defaultState = uiState.edgeSwipeBackEnabled, onCheckedChange = { viewModel.setEdgeSwipeBackEnabled(it) })
-            Spacer(modifier = Modifier.height(24.dp))
     }
 
     // ==================================================================
@@ -2714,7 +2712,6 @@ class SettingsFragment : Fragment() {
             SettingsSelect(title = stringResource(R.string.body_text_size), option = notificationsTextSize.toString(), fontSize = titleFontSize,
                 description = stringResource(R.string.desc_noti_body_size),
                 onClick = { dialogBuilder.showSliderDialog(requireContext(), getString(R.string.body_text_size), Constants.MIN_LABEL_NOTIFICATION_TEXT_SIZE, Constants.MAX_LABEL_NOTIFICATION_TEXT_SIZE, notificationsTextSize) { newSize -> viewModel.setNotificationsTextSize(newSize); notificationsTextSize = newSize } })
-            Spacer(modifier = Modifier.height(24.dp))
     }
 
     // --- Font helpers ---

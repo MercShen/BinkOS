@@ -28,6 +28,10 @@ val SettingsSectionHeaderId = "settings_section_header"
  * 之所以不能干脆不放置它们，见下面 layout 块里的注释；焦点遍历靠 [PageFocusEdges] 的
  * 几何过滤跳过它们，宿主需要把视口坐标注入 `PageFocusEdges.viewport`。
  *
+ * **内容末尾不要留 `Spacer` 之类的纯空白项**：滚动布局时代它是底部留白，换成真分页后
+ * 会单独占掉一页，看起来就是"第二页全空"（2026-12-01 Gestures / Typography 页实测踩到）。
+ * 需要底部留白时直接调整最后一项的 padding。
+ *
  * @param currentPage 当前页（0 基）。越界值会被夹到合法范围。
  * @param onPageCountChanged 每次测量都会回调（调用方负责去重）；在布局阶段被调用，
  *   只适合写状态，不要在里面做副作用。
