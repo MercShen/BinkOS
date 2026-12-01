@@ -4,6 +4,8 @@
 
 配套：[测试流程](<testing-playbook.md>)、[工具说明](<../tools/README.md>)、[通知探针](<../tools/notifprobe/README.md>)。
 
+**导航优先级（2026-12-01 定）**：要到达某个页面/菜单/面板，先用 `--es dest` 后门；没有对应入口才退回纯手势/按键模拟。纯手势连续卡住多次（焦点起点不稳、多按一下就跑偏、试错 3 次以上还没到位）就**停下来**，改用 `dest` 或探针；仓库里确实没有这条路径时，**主动提出补一个入口**并说明要覆盖的场景，而不是继续刷手势、更不能把刷手势的过程当成验收。
+
 ## 1. 安全与环境
 
 - 仓库根运行命令。选择 **debug 包 `app.binkos.debug`**，Activity 类名仍为 `com.github.gezimos.inkos.MainActivity`；release 包 `app.binkos` 不接受 automation。
