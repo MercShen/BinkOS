@@ -3177,6 +3177,23 @@ fun SheetTabRow(
                         if (arrowSwitches) Modifier
                             .focusRequester(requesters[index])
                             .onFocusEvent { state -> if (state.isFocused) focusedTab = index }
+                            // 药丸行自己吃左右键切换 tab（preview，抢在焦点遍历前面）。
+                            // 放在药丸上而不是整个面板：面板内容里可能有横向卡片行，根节点兜底
+                            // 会堵住卡片之间的焦点移动（见 EditModeHelper.tabSwitchKeys 的 enabled 参数）。
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (event.key) {
+                                    Key.DirectionLeft -> {
+                                        if (index > 0) onTabSelected(index - 1)
+                                        true // 到边界也吃掉，别让焦点横向跑出药丸行
+                                    }
+                                    Key.DirectionRight -> {
+                                        if (index < tabs.size - 1) onTabSelected(index + 1)
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
                         else Modifier.focusHalo(interactionSource, tabShape)
                     )
                     .border(1.5.dp.scaled(screenScale), textColor, tabShape)

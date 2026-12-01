@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
@@ -313,9 +314,13 @@ fun showClockSettings(context: Context, fragment: Fragment, prefs: Prefs, initia
                 text = clockTabDesc,
                 modifier = Modifier.padding(bottom = 8.dp.scaled(screenScale))
             )
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Column(
+                modifier = Modifier.tabSwitchKeys(selectedTabIndex, 3),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 SheetTabRow(
                     selectedIndex = selectedTabIndex.value,
+                    arrowSwitches = true,
                     tabs = listOf(
                         { Icon(imageVector = Icons.Rounded.TextFields, contentDescription = stringResource(R.string.tab_style), ) },
                         { Icon(imageVector = Icons.Rounded.Checklist, contentDescription = stringResource(R.string.tab_function), ) },
@@ -488,9 +493,13 @@ fun showDateSettings(context: Context, fragment: Fragment, prefs: Prefs, initial
                 text = dateTabDesc,
                 modifier = Modifier.padding(bottom = 8.dp.scaled(screenScale))
             )
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Column(
+                modifier = Modifier.tabSwitchKeys(selectedTabIndex, 3),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 SheetTabRow(
                     selectedIndex = selectedTabIndex.value,
+                    arrowSwitches = true,
                     tabs = listOf(
                         { Icon(imageVector = Icons.Rounded.TextFields, contentDescription = stringResource(R.string.tab_style), ) },
                         { Icon(imageVector = Icons.Rounded.Checklist, contentDescription = stringResource(R.string.tab_function), ) },
@@ -766,25 +775,8 @@ fun showDateSettings(context: Context, fragment: Fragment, prefs: Prefs, initial
                 modifier = Modifier.padding(bottom = 8.dp.scaled(screenScale))
             )
             Column(
-                modifier = Modifier.onPreviewKeyEvent { event ->
-                    // 药丸行语义：左右键**直接切 tab**，不等确认键（2026-12-01 Merc 定）。
-                    // 拦截放在面板根而不是药丸行上：面板刚弹出的头一两帧里焦点还没落进药丸，
-                    // 挂在药丸行的 preview 会收不到键，用户"一进来就按左右"就没反应（实测）。 root 能兜住。
-                    // 本面板三页的内容都是 SettingRow（点开才弹二级对话框），没有内联的水平控件，
-                    // 所以在这里吃掉左右键是安全的；将来若往页内加 stepper，要先把它放行。
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.nativeKeyEvent.keyCode) {
-                        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (selectedTabIndex.value > 0) selectedTabIndex.value -= 1
-                            true // 到边界也吃掉，别让焦点跑出面板
-                        }
-                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (selectedTabIndex.value < 2) selectedTabIndex.value += 1
-                            true
-                        }
-                        else -> false
-                    }
-                },
+                // 药丸行语义：左右键直接切 tab，见 tabSwitchKeys 的说明。
+                modifier = Modifier.tabSwitchKeys(selectedTabIndex, 3),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 SheetTabRow(
@@ -1149,9 +1141,13 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
                 text = bgTabDesc,
                 modifier = Modifier.padding(bottom = 8.dp.scaled(screenScale))
             )
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Column(
+                modifier = Modifier.tabSwitchKeys(selectedTabIndex, 4),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 SheetTabRow(
                     selectedIndex = selectedTabIndex.value,
+                    arrowSwitches = true,
                     tabs = listOf(
                         { Icon(imageVector = Icons.Rounded.Palette, contentDescription = stringResource(R.string.tab_theme), ) },
                         { Icon(imageVector = Icons.AutoMirrored.Rounded.FormatAlignLeft, contentDescription = stringResource(R.string.tab_alignment), ) },
@@ -1513,9 +1509,14 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
                 text = appTabDesc,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
             )
-        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Column(
+            // Icons 页（tab 1）内联了图标样式/形状卡片，左右键要在卡片间移动，这里不兜底。
+            modifier = Modifier.tabSwitchKeys(selectedTabIndex, 4, enabled = selectedTabIndex.value != 1),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
                 SheetTabRow(
                     selectedIndex = selectedTabIndex.value,
+                    arrowSwitches = true,
                     tabs = listOf(
                         { Icon(imageVector = Icons.Rounded.TextFields, contentDescription = stringResource(R.string.tab_style), ) },
                         { Icon(imageVector = Icons.Rounded.Stars, contentDescription = stringResource(R.string.tab_icons), ) },
@@ -1860,9 +1861,13 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
             val drawerState by vm.appsDrawerUiState.collectAsState()
             val drawerTitle = when (selectedTabIndex.value) { 0 -> stringResource(R.string.tab_style); 1 -> stringResource(R.string.tab_search); else -> stringResource(R.string.tab_filtering) }
             SheetTitle(drawerTitle)
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Column(
+                modifier = Modifier.tabSwitchKeys(selectedTabIndex, 3),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 SheetTabRow(
                     selectedIndex = selectedTabIndex.value,
+                    arrowSwitches = true,
                     tabs = listOf(
                         { Icon(imageVector = Icons.Rounded.TextFields, contentDescription = stringResource(R.string.tab_style), ) },
                         { Icon(imageVector = Icons.Rounded.Search, contentDescription = stringResource(R.string.tab_search), ) },
@@ -2141,9 +2146,13 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
             val uiState by vm.homeUiState.collectAsState()
             val notifTitle = when (selectedTabIndex.value) { 0 -> stringResource(R.string.tab_style); else -> stringResource(R.string.tab_function) }
             SheetTitle(notifTitle)
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Column(
+                modifier = Modifier.tabSwitchKeys(selectedTabIndex, 2),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 SheetTabRow(
                     selectedIndex = selectedTabIndex.value,
+                    arrowSwitches = true,
                     tabs = listOf(
                         { Icon(imageVector = Icons.Rounded.TextFields, contentDescription = stringResource(R.string.tab_style), ) },
                         { Icon(imageVector = Icons.Rounded.Checklist, contentDescription = stringResource(R.string.tab_function), ) }
@@ -2811,6 +2820,42 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
         }
     }
     
+    /**
+     * 药丸行语义：左右键**直接切 tab**，不等确认键（2026-12-01 Merc 定）。
+     *
+     * 药丸自己会在 preview 里处理左右键（见 SheetTabRow）；这里用 `onKeyEvent`（**冒泡**阶段）
+     * 兜底：焦点停在 SettingRow 上、横向没有别的可去的地方时，也由这里切 tab。
+     *
+     * **注意**：Compose 的方向键焦点遍历发生在「没人消费」之后（FocusOwner 层），所以根节点
+     * 一旦消费左右键，卡片行（图标样式/形状、分页卡片）之间的移动就没了——这类页要传
+     * `enabled = false`（2026-12-01 对照实测：旧版在形状卡片上按右会在卡片间移动，加根兜底后变成切 tab）。
+     */
+    private fun Modifier.tabSwitchKeys(
+        tabIndex: androidx.compose.runtime.MutableState<Int>,
+        tabCount: Int,
+        /**
+         * 当前页有没有**靠左右键导航的横向控件**（例如图标样式/形状卡片行、分页卡片）。
+         * 有的话必须关掉根兜底：Compose 的方向键焦点遍历是在"没人消费"之后才做的，
+         * 根节点一旦消费就把"在卡片间移动"堵死了（2026-12-01 对照实测：旧版在
+         * 图标形状卡片上按右会在卡片间移动，根拦截后变成切 tab）。
+         * 药丸行自己的 preview 不受影响，所以关掉后从药丸上按左右照样切 tab。
+         */
+        enabled: Boolean = true
+    ): Modifier = if (!enabled) this else this.onKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+        when (event.nativeKeyEvent.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (tabIndex.value > 0) tabIndex.value -= 1
+                true // 到边界也吃掉，别让焦点跑出面板
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (tabIndex.value < tabCount - 1) tabIndex.value += 1
+                true
+            }
+            else -> false
+        }
+    }
+
     private fun showDialog(context: Context, prefs: Prefs, content: @Composable () -> Unit) {
         currentSheet?.dismiss()
         val activity = context as? android.app.Activity ?: return
