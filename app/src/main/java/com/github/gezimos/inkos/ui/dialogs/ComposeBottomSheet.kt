@@ -2390,7 +2390,6 @@ fun BackupRestoreSheet(
             imageVector = Icons.Rounded.Smartphone,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = { onBackupAllData(); onDismiss() }
         )
         SettingsComposable.SettingsHomeItem(
@@ -2398,7 +2397,6 @@ fun BackupRestoreSheet(
             imageVector = Icons.Rounded.Restore,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = { onRestoreData(); onDismiss() }
         )
         SettingsComposable.SettingsHomeItem(
@@ -2406,7 +2404,6 @@ fun BackupRestoreSheet(
             imageVector = Icons.Filled.Delete,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 onDismiss()
                 onClearAllData()
@@ -2438,7 +2435,6 @@ fun ThemeSheet(
             fillWidth = false,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = { onExportTheme(); onDismiss() }
         )
         SettingsComposable.SettingsHomeItem(
@@ -2447,7 +2443,6 @@ fun ThemeSheet(
             fillWidth = false,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = { onImportTheme(); onDismiss() }
         )
     }
@@ -3652,7 +3647,6 @@ fun PageKeysSheet(
             value = upCustom?.let { labelOf(it) } ?: emptyText,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 if (capturingUp == null) {
                     capturingUp = true
@@ -3666,7 +3660,6 @@ fun PageKeysSheet(
             value = downCustom?.let { labelOf(it) } ?: emptyText,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 if (capturingUp == null) {
                     capturingUp = false
@@ -3686,7 +3679,6 @@ fun PageKeysSheet(
             imageVector = Icons.Rounded.Restore,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 if (capturingUp == null) {
                     message = null

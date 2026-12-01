@@ -1486,8 +1486,7 @@ fun AppContextMenuSheet(
                 imageVector = action.icon,
                 onClick = action.action,
                 horizontalPadding = 0.dp,
-                verticalPadding = 8.dp,
-                focusVerticalPadding = 16.dp
+                verticalPadding = 8.dp
             )
         }
     }

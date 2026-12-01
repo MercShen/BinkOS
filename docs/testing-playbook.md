@@ -87,6 +87,16 @@ pwsh -NoProfile -File ./tools/automate.ps1 -Dest status -Serial $SERIAL -AdbPath
   脚本只用来做**客观计数**类判据（`/proc` 的 utime ticks、logcat 行数、`dumpsys input_method` 的 `mInputShown`），
   不用来判观感。
 - 不清logcat；保存requestId、当前PID、目标tag和本次结果。没有明确完成日志的调试探针不能只按am start退出码判定。
+- **贴文字的焦点块（岛）不用 `pillHighlight` 画在行容器上**（长期决策，2026-12-01 定稿）。
+  岛画在**行内容节点自己身上**：`drawBehind`，高度 = 该节点实测高度，**不写任何高度常量**；
+  左右各扩 8.dp；圆角走 `ShapeHelper.getCornerRadius(textIslandsShape, …)`。官方实现是
+  `SettingsComposable.rowFocusIsland(active)`，主页收藏、应用抽屉、小部件选择器行、编辑面板四种行、
+  设置页五种行都走它。
+  为什么：`pillHighlight` 的 `outerVertical` 扩展在整行外面再加 20dp，墨水屏上观感就是「药丸太胖」，
+  而且顶行的岛会被视口上沿裁掉（Merc 2026-12-01 两次反馈）。
+  **不要**用「给 pillHighlight 加一个 hugHeight 开关、调常量把扩展抵消」来修——那是用一个常量去取消另一个常量，
+  形状就错了（2026-12-01 试过并回退）。`pillHighlight` 保留原默认值，给仍然想要留白观感的表面用
+  （页头返回箭头是图标岛，不算贴文字）。
 - Windows后台读取adb的XML/log必须显式UTF-8；系统代码页可能把◆/中文变成乱码并破坏XML引号。脚本已在父/子进程设置UTF-8，若锚点超时但手工UI树正确，检查编码而不是盲增sleep。
 
 截图（PowerShell7.4+支持原生字节重定向；旧环境走cmd）：
@@ -172,7 +182,7 @@ pwsh -NoProfile -File ./tools/automate.ps1 -Dest status -Serial $SERIAL -AdbPath
 
 **键盘确实可用（别再当成缺陷）**
 
-- 设置树：页头返回键进页即持焦，DOWN 落到列表行，CENTER/ENTER 进子页；长页连按 DOWN 会把内容推到后面的行（`verticalScroll(enabled = false)` + 分页容器在焦点驱动下会翻页）。
+- 设置树：页头返回键进页即持焦，DOWN 落到列表行，CENTER/ENTER 进子页；长页由 `PagedColumn` **真分页**（2026-12-01 起，不再是 `verticalScroll` 伪翻页）——连按 DOWN 走到本页末行再按一次，整页切到下一页并聚焦新页首行，**全程没有逐像素滚动动画**。
 - 滑块 sheet：←/→ 真改值（实测 时钟字号 48 → ←×3 → 46 → →×5 → 51），不依赖触摸轨道。
 - 快捷菜单 → 编辑模式：`dest quick_menu` + DOWN + CENTER 能进（弹五步引导）。
 - 卡片选择器（shortcuticon/badgeindicator）：DOWN/RIGHT/CENTER 能换页选中；`PagedNavRow` 的可点 ‹ › 是键盘唯一出路，**新增分页 sheet 必须带箭头，不能只留页码点**。
@@ -209,14 +219,25 @@ pwsh -NoProfile -File ./tools/automate.ps1 -Dest status -Serial $SERIAL -AdbPath
    - 断言：`dest fonts` → `PAGE_DOWN` 一次，文本从「• 通用字体 | 全部重置…」变成「时钟小部件字体 | 时钟字号 | 48…」；`PAGE_UP` ×2 回第 1 页；再验一次触摸长滑仍能翻页（两条路共用 `pageBy`）。
    - 图标样式 sheet 的第 2 页要**装了第三方图标包**才会出现（模拟器上 5 个选项 = 1 页，测不出翻页）；同一接线已在角标 sheet 上验过（`PAGE_DOWN` 翻出「实心方块」那页）。
 8. **引导页焦点是可见的（此前误判）**：`阅读完整政策` / `我同意隐私政策` / 页底 `返回` / `下一步` 都带 `collectIsFocusedAsState` + 反色或 `pillHighlight`，截图里被选中的那一项会变成黑底白字。判读截图时注意：**页底两个按钮本来就一个是黑底**（`下一步` 的默认强调样式），别把默认样式当成焦点、也别把焦点当成默认样式——用「按一次 DOWN 换一项反色」来确认，而不是看单张静态图。
-9. **设置页 UP/DOWN 边界（2026-11-26 已实现）**：Compose 只在**向前**遍历（DOWN/Next）时给初始焦点，向后（UP）没有「从末尾进入」这条规则——实测刚进设置页按 UP 是 **0 像素变化**，键盘用户既看不到焦点、也永远够不到列表最后一条。现在：
-   - 实现走 `ui/compose/PageFocusEdges.kt`：本页行组件（`SettingsHomeItem` / `SettingsSwitch` / `SettingsSelect` / `SettingsStepper` / `SettingsSelectWithDualColorPreview`）用 `Modifier.pageEdge(isFocused)` 自己登记，注册顺序=视觉顺序；正文根节点**只在没有任何一条被聚焦时**接管 UP→最后一条、DOWN→第一条。页头是独立 ComposeView（焦点不能跨 view 遍历），所以它的 UP 通过 `PageHeader(onMoveToEnd=…)` 转交回正文。
+9. **设置页 UP/DOWN 边界（2026-11-26 实现，2026-11-28 重写回环，2026-12-01 接上真分页跨页）**：Compose 只在**向前**遍历（DOWN/Next）时给初始焦点，向后（UP）没有「从末尾进入」这条规则——实测刚进设置页按 UP 是 **0 像素变化**，键盘用户既看不到焦点、也永远够不到列表最后一条。现在：
+   - 实现走 `ui/compose/PageFocusEdges.kt`：本页行组件（`SettingsHomeItem` / `SettingsSwitch` / `SettingsSelect` / `SettingsStepper` / `SettingsSelectWithDualColorPreview`）用 `Modifier.pageEdge(canFocus = …)` 自己登记，注册顺序=视觉顺序；正文根节点**只在没有任何一条被聚焦时**接管 UP→最后一条、DOWN→第一条。页头是独立 ComposeView（焦点不能跨 view 遍历），所以它的 UP 通过 `PageHeader(onMoveToEnd=…)` 转交回正文。
    - **不要用不可见焦点锚点**（试过）：1.dp 的 Box 抢不到焦点，还会顶掉 DOWN 原有的默认初始焦点，把「进页面按 DOWN 聚焦第一条」弄坏。
    - **不要在进页面时主动抢焦点**（试过）：实测**触摸点击本来不会留下任何焦点色块**，无条件抢焦点会让纯触摸设备每次进设置凭空多出一个反色块。现在的机制只响应按键事件，触摸路径完全不变。
    - 回归断言（**逐张看截图**，别信 uiautomator 的 `focused`——它对 Compose 虚拟节点不可靠）：① 进设置页未按键 → 截图里**没有**任何反色块；② `DOWN` → 反色块在第一条；③ 再 `DOWN` → 块下移一条；④ 重新进页直接 `UP` → 块落在**最后一条**；⑤ 触摸点进设置页 → 无块。每一步存一张图，人眼看图判定。
    - **边界与回环（2026-11-28 重写）**：上下键完全由 `PageFocusEdges` 解释，不交回 Compose 遍历——交回去会落在禁用行上（`clickable(enabled=false)` 的节点在 Compose 里**仍然可聚焦**，`requestFocus()` 不抛异常、焦点真的会停上去，而禁用行是灰的，观感就是"焦点消失了一拍"）。语义：无焦点时 DOWN→第一条、UP→最后一条；已在最后一条继续 DOWN→回环到第一条；已在第一条继续 UP→回环到最后一条；中间行逐条移动。**禁用行不参与遍历**（行组件用 `pageEdge(canFocus = enabled)` 上报）。
    - 回报机制：`pageEdge` 在挂 `focusRequester` 的**同一个节点**上用 `onFocusEvent` 同步回报，不再由调用方传 `isFocused`（第一版那么做，回报滞后且依赖 interactionSource，实测高级页 DOWN 会在「第一条」和「无焦点」之间来回摆、UP 一次跳到最后一条）。
-   - 实测（模拟器，逐张截图判定）：高级页 DOWN 逐条下移、到底回环到第一条并跳过禁用行；第一条按 UP 落到最后一条；更多页第一条按 UP 同样落到底；设置根页 DOWN 逐条。
+   - **跨页语义（2026-12-01，随 `PagedColumn` 真分页落地）**：登记表里还有第三条过滤——**当前不在视口里的行不参与遍历**。`PagedColumn` 整棵测量，页外的行仍然可聚焦，`requestFocus()` 照样成功，焦点会落到一页根本看不见的行上（岛不画、CENTER 却激活它）。探测方式：Compose 没有公开的 `isPlaced`，也没有 `boundsIn(ancestor)`，只有 `localBoundingBoxOf`；`pageEdge` 用 `onGloballyPositioned` 存下行节点的**活坐标**，遍历时用视口坐标做 `localBoundingBoxOf` 判「与视口有交集」（不是「完全包含」——单项比视口高时它独占一页并被裁切，看得见就必须能聚焦）。视口坐标由正文 `Box.onGloballyPositioned` 注入 `PageFocusEdges.viewport`；没注入（sheet 等复用行组件但不分页的界面）就不过滤。
+      **别改回「有没有被 place」这种判法**（同日踩过）：Compose 不会在新一轮布局里重置「这一轮没被放置」的节点坐标，任何坐标探测都退化成「这行**曾经**被放置过吗」，用户走过一遍所有页之后所有行都算可达、焦点照样走进空行。`PagedColumn` 因此每轮把页外的项也 `place` 到视口上方极远处（各自不同偏移），坐标永远是新鲜值，几何判断才成立。
+     上下键的解释顺序（`SettingsFragment` 正文的 `onPreviewKeyEvent`）：
+     - 无焦点：`DOWN` → 本页首行；`UP` → **末页**末行（要先切页）。
+     - 本页末行按 `DOWN` / 本页首行按 `UP` → 切页并把焦点排到新页对应端（`focusOnNewPage`，见下条）。
+     - 已经是最后一页还继续 `DOWN`（或第一页继续 `UP`）→ 整列表回环。
+     - 其余情况 → 页内逐条走。
+    - **切页之后不能立刻聚焦**（2026-12-01 踩过；症状即 Merc 报的「页面进入下一页了，但焦点色块迟迟不出现，连按很多次才亮」）：新页要等**布局跑完**才进视口，而 `focusFirst()` 在切页那一帧照样「成功」——它成功聚焦到马上就不显示的旧页首行，**返回值判断不出问题**。所以 `focusOnNewPage` 先用 `placedSignature()` 记下可见集合，逐帧等到它真的变了再聚焦；没换页（单页回环）时签名永远不变，走 `pageChanged=false` 直接聚焦，不白等帧。实测一次跨页只等 1 帧，肉眼无感。
+      这段重试**不能**写成「以某个自己会写的状态为 key 的 `LaunchedEffect`」：写那个状态会改掉 key、取消当前协程，第一次 `withFrameNanos` 挂起就把自己杀了。现在用 `rememberCoroutineScope()` + 代际号（连按两次时旧协程自动作废）。
+   - **页码点必须每次测量都上报**（2026-12-01 踩过）：`PagedColumn` 里缓存「上一次的页数」只在变化时上报，会在换子页时把更新吞掉——`resetScroll()` 已把 `pageCount` 置 1，而新旧子页页数恰好相同（通知页与外观页都是 2 页），缓存认为没变化，页码点就永远停在 1。改成每次 measure 都回调、由调用方 `if (pages != pageCount)` 去重。
+   - `currentPage` 越界**不要**在 `onPageCountChanged` 里夹：那个回调跑在布局阶段，写 `currentPage` 会弄脏同一次 measure 刚读到的值、白多走一次布局；放在 `LaunchedEffect(pageCount)` 里。
+   - 实测（模拟器，逐张截图判定）：通知页页 0 末行 `DOWN` → 整页切页 1、岛在新页首行、页码点跟着走；页 1 首行 `UP` → 回页 0 末行；进页未聚焦直接 `UP` → 落到**末页**末行；页头持焦时 `PAGE_DOWN` 切页且**不**产生焦点块；字体页 DOWN 逐条并跳过灰置的禁用行（Settings Font / Apps Font / Clock Font / Date Font）；设置根页（单页）末行 `DOWN` 回环到首行；`Support` 单页不画页码点；触摸长滑正反两向仍能翻页（与按键共用 `pageBy`）。
 10. **小部件布局编辑模式：键盘不可达，属上游既有边界，已决定暂缓（2026-11-28 核实）**。
     - 不是 fork 引入的退化。分叉点 `4aeb4e9` 的原版 `EditModeHelper.kt`（2805 行）里 `KeyEvent`/`onKeyEvent`/`onPreviewKeyEvent`/`FocusRequester`/`focusable`/`isDpadMode` **全为 0 处**，只有 6 处 `collectIsFocusedAsState()`（视觉高亮，不是按键通路）；当前版本同样只有 5 处 `collectIsFocusedAsState`，我们也没加。
     - 上游键盘模型的实际覆盖面（原版 `NavHelper` 里 DPAD/Direction 命中 30 处）：主页分页、时钟/日期/引言、收藏区、应用抽屉、Tray、Hub、主题预设、颜色编辑器，以及**编辑收藏**（`isEditFavoritesMode`）。**小部件布局编辑不在其中。**

@@ -18,7 +18,21 @@
 | 开放字体许可 | `LazyColumn`，`FontLicenseSheet` | [font-license.png](images/scroll-audit/font-license.png) | 同上 |
 | 颜色编辑器整页 | `verticalScroll`，`ColorEditorUI.kt` | [color-editor.png](images/scroll-audit/color-editor.png) | 长表单页面 |
 | 通知展开详情 | `verticalScroll`，`NotificationsUI.kt` | — | Hub / 托盘里展开后的长内容 |
-| 设置各页容器 | `verticalScroll(enabled = false)`，`SettingsFragment.kt` | [settings-fonts.png](images/scroll-audit/settings-fonts.png) · [settings-gestures.png](images/scroll-audit/settings-gestures.png) · [settings-notifications.png](images/scroll-audit/settings-notifications.png) · [settings-drawer.png](images/scroll-audit/settings-drawer.png) | 只是布局，用户不能滚 |
+
+> **2026-12-01：设置各页容器已从「伪翻页」改为真分页**（`ui/compose/PagedColumn.kt`）。
+> 原来是一整条连续 `Column` + `verticalScroll(enabled = false)`，翻页只是把滚动偏移瞬移到页边界。
+> 两个症状因此改不掉，Merc 都报过：
+>  - 跨页边界的行被视口切成半行，页底文字显示不完整；
+>  - 按键走行时 Compose 的焦点自动 bringIntoView 动画跟滚，翻页观感露馅成滚动列表。
+>
+> 现在整棵内容树**测量**一遍取每个顶层项的真实高度，按完整项贪心装页，只**放置**当前页；
+> 切页 = 换一个 `currentPage` 状态，触摸长滑 / PAGE 键 / 按键跨页走的是同一条路。
+> 分组标题（`SettingsTitle` 带 `layoutId`）会和紧随的第一行绑成整体，页尾不留孤立标题。
+> 页外的项也照常 place，只是放到视口上方极远处（保证坐标每轮都是新鲜值）；
+> 焦点遍历靠 `PageFocusEdges` 的视口几何判断跳过它们。
+> 单项比视口高时独占一页并被裁切——这是物理下限，任何分页方案都救不了。
+> 交互模型与小部件选择器第一级（`chunked(rowsPerPage)`）一致；装页纯函数有 JVM 单测
+> （`PagedColumnTest`，7 条）。
 
 ### 有意保留滚动：小部件列表（选具体小部件，第二级）
 
@@ -41,6 +55,7 @@
 
 | 界面 | 机制 |
 |---|---|
+| 设置各页（根 / Home / Features / Drawer / LookFeel / Gestures / Fonts / Notifications / Advanced / Extras / Support） | `PagedColumn`：整棵测量、按完整项装页、当前页正常放置、页外项放到视口上方（2026-12-01 起，替代原 `verticalScroll(enabled=false)` 伪翻页） |
 | 主屏常用应用、App 抽屉、最近任务 | 分页状态 + 滑动切页（`userScrollEnabled = false` 的 `LazyColumn` 只负责每页布局） |
 | Letters `LettersFragment` | `VerticalPager`，一屏一条 |
 | Simple Tray | `SimplePagerState` 分页，每页条数按可用高度动态计算（原「每页数量」设置已移除）；单条消息用行右侧小叉删除（系统 ongoing/不可清除通知不显示小叉）；`OpenSimpleTray` 绑定时上滑长滑关闭；媒体 transport 通知仍以媒体卡显示（受白名单控制），但**不计入主页全局通知数，也不计入 Tray 顶部数字** |

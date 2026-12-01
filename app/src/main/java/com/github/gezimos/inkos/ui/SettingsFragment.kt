@@ -62,19 +62,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.focus.focusRequester
@@ -92,6 +91,7 @@ import com.github.gezimos.inkos.ui.compose.gestureHelper
 import com.github.gezimos.inkos.ui.compose.onPageKeys
 import com.github.gezimos.inkos.ui.compose.LocalPageFocusEdges
 import com.github.gezimos.inkos.ui.compose.PageFocusEdges
+import com.github.gezimos.inkos.ui.compose.PagedColumn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -358,13 +358,10 @@ class SettingsFragment : Fragment() {
         } catch (_: Exception) {}
     }
 
-    // Signal to Compose to reset scroll position
-    private var scrollResetTrigger by mutableStateOf(0)
-
+    // 换子页时把页码归零；页数由 PagedColumn 测量新内容后自己上报，不用额外触发器
     private fun resetScroll() {
         currentPage = 0
         pageCount = 1
-        scrollResetTrigger++
     }
 
     // ------------------------------------------------------------------
@@ -503,53 +500,18 @@ class SettingsFragment : Fragment() {
                 val settingsSize = (uiState.settingsSize - 3)
 
                 SettingsTheme(isDark) {
-                    val scrollState = rememberScrollState()
-                    val scope = rememberCoroutineScope()
-                    val overlapFraction = 0.2f
-
-                    // Reset scroll when route changes
-                    val resetTrigger = scrollResetTrigger
-                    LaunchedEffect(resetTrigger) {
-                        scrollState.scrollTo(0)
-                    }
-
-                    // Page calculation from scroll state
-                    val viewportHeightPx = remember { mutableIntStateOf(0) }
-                    LaunchedEffect(scrollState.value, scrollState.maxValue, viewportHeightPx.intValue) {
-                        val vp = viewportHeightPx.intValue
-                        if (vp <= 0) return@LaunchedEffect
-                        val overlap = (vp * overlapFraction).toInt()
-                        val step = (vp - overlap).coerceAtLeast(1)
-                        val maxScroll = scrollState.maxValue.coerceAtLeast(0)
-                        val pages = if (maxScroll <= 0) 1 else (1 + ((maxScroll + step - 1) / step))
-                        var bestPage = 0
-                        var bestDist = kotlin.math.abs(scrollState.value)
-                        for (i in 1 until pages) {
-                            val pageStart = (i * step).coerceAtMost(maxScroll)
-                            val dist = kotlin.math.abs(scrollState.value - pageStart)
-                            if (dist < bestDist) { bestPage = i; bestDist = dist }
-                        }
-                        if (bestPage != currentPage || pages != pageCount) {
-                            currentPage = bestPage
-                            pageCount = pages
-                            updateHeader()
-                        }
+                    // 真分页（PagedColumn）：页按完整行装，切页 = 只换 currentPage。
+                    // 没有滚动容器——按键不再有焦点跟随的滚动动画，页底不再切半行
+                    // （2026-12-01 Merc 反馈的伪翻页两症状；对齐小部件选择器第一级的交互模型）。
+                    fun goToPage(target: Int): Boolean {
+                        val t = target.coerceIn(0, pageCount - 1)
+                        if (t == currentPage) return false
+                        currentPage = t
+                        return true
                     }
 
                     // 翻页的唯一实现：触摸长滑、PAGE_UP/PAGE_DOWN 都走这里，别再各写一份。
-                    fun pageBy(delta: Int) {
-                        val vp = viewportHeightPx.intValue
-                        if (vp <= 0) return
-                        val overlap = (vp * overlapFraction).toInt()
-                        val step = (vp - overlap).coerceAtLeast(1)
-                        val maxScroll = scrollState.maxValue.coerceAtLeast(0)
-                        val pages = if (maxScroll <= 0) 1 else (1 + ((maxScroll + step - 1) / step))
-                        val targetPage = (currentPage + delta).coerceIn(0, pages - 1)
-                        if (targetPage != currentPage) {
-                            val targetScroll = (targetPage * step).coerceAtMost(maxScroll)
-                            scope.launch { scrollState.scrollTo(targetScroll) }
-                        }
-                    }
+                    fun pageBy(delta: Int) = goToPage(currentPage + delta)
 
                     // 键盘可达性：Compose 只在「向前」遍历时给初始焦点，向后（UP）没有
                     // 「从末尾进入」这条规则——实测刚进设置页按 UP 是 0 像素变化，键盘用户
@@ -559,15 +521,59 @@ class SettingsFragment : Fragment() {
                     // PageFocusEdges，注册顺序就是视觉顺序，于是「无人聚焦时 UP→最后一条、
                     // DOWN→第一条」都是显式动作，不依赖 Compose 的遍历猜测。
                     // 进页面不主动抢焦点，所以纯触摸设备的行为与今天完全一致。
+                    // 表里还会过滤禁用行和**当前页之外的行**：PagedColumn 整棵测量，页外的项
+                    // 只是被放到视口极上方，仍然可聚焦，不靠几何过滤就会把焦点交给看不见的行。
                     // 登记表在整个内容 Composition 生命周期内保持稳定：换子页时旧行会随组合销毁自动
                     // 注销，不需要（也不能）用 currentRoute 当 key —— 它是 fragment 字段而不是 Compose
                     // 状态，拿它当 key 会让登记表在错误的时机被重建，行就登记到新表里去了。
                     val pageEdges = remember { PageFocusEdges() }
+
+                    // 页数变少时（改字号、行折叠/展开）当前页可能越界，夹回合法范围。
+                    // 放在这里而不是 onPageCountChanged 里：那个回调跑在布局阶段，
+                    // 写 currentPage 会弄脏同一次 measure 刚读到的值，白多走一次布局。
+                    LaunchedEffect(pageCount) {
+                        val last = (pageCount - 1).coerceAtLeast(0)
+                        if (currentPage > last) currentPage = last
+                    }
+
+                    // 跨页之后焦点要落到新页首/末行。这里有两个坑，都是 2026-12-01 实测踩出来的：
+                    //  ① 不能写成「以某个自己会写的状态为 key 的 LaunchedEffect」：写那个状态会改掉 key、
+                    //     取消当前协程，第一次 withFrameNanos 挂起就把自己杀了。
+                    //  ② 不能「一帧都不等就聚焦、成功就收工」：SubcomposeLayout 在 measure 阶段才组合子项，
+                    //     切页那一刻**旧页的行仍然是已放置状态**，focusFirst() 会当场成功——
+                    //     却成功聚焦到马上就不显示的旧页行上。表现就是 Merc 报的
+                    //     「页面切过去了、焦点岛迟迟不出现，连按很多次才亮」。
+                    //     所以必须等「已放置集合」真的变了（= 新页落位）再聚焦。
+                    // 没换页的情况（单页回环）指纹永远不变，直接聚焦，不白等帧。
+                    val edgeScope = rememberCoroutineScope()
+                    val edgeGen = remember { intArrayOf(0) }
+                    fun focusOnNewPage(first: Boolean, pageChanged: Boolean) {
+                        val gen = ++edgeGen[0]
+                        val before = if (pageChanged) pageEdges.placedSignature() else null
+                        edgeScope.launch {
+                            var tries = 0
+                            while (tries < 12 && edgeGen[0] == gen) {
+                                if (before == null || pageEdges.placedSignature() != before) {
+                                    if (if (first) pageEdges.focusFirst() else pageEdges.focusLast()) break
+                                }
+                                withFrameNanos { }
+                                tries++
+                            }
+                        }
+                    }
+
                     // 页头 ComposeView 进页就抢焦点，那时正文的按键处理器收不到键；
                     // 把同一个翻页函数交给页头，键盘用户刚进页就能按 PAGE_UP/PAGE_DOWN。
                     SideEffect {
                         settingsPageMove = { delta -> pageBy(delta) }
-                        settingsMoveToEnd = { pageEdges.focusLast() }
+                        // 「无焦点按 UP → 最后一条」现在是**末页**末行，要先切页再聚焦。
+                        settingsMoveToEnd = {
+                            if (currentPage < pageCount - 1) {
+                                focusOnNewPage(first = false, pageChanged = goToPage(pageCount - 1))
+                            } else {
+                                pageEdges.focusLast()
+                            }
+                        }
                     }
                     DisposableEffect(Unit) {
                         onDispose {
@@ -579,7 +585,9 @@ class SettingsFragment : Fragment() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .onSizeChanged { viewportHeightPx.intValue = it.height }
+                            // 把视口坐标交给焦点登记表：PagedColumn 页外的项也被放置（只是放到
+                            // 视口极上方），登记表要靠几何判断「这行现在看得见吗」。
+                            .onGloballyPositioned { pageEdges.viewport = it }
                             // 键盘取证：设置各页以前只有左右长滑一条翻页路，Page 键不认。
                             .onPageKeys(
                                 onPrevious = { pageBy(-1) },
@@ -600,20 +608,51 @@ class SettingsFragment : Fragment() {
                             )
                     ) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalPageFocusEdges provides pageEdges) {
-                            Column(
+                            PagedColumn(
+                                currentPage = currentPage,
+                                onPageCountChanged = { pages -> if (pages != pageCount) pageCount = pages },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .verticalScroll(scrollState, enabled = false)
                                     .onPreviewKeyEvent { event ->
-                                        // 上下键的边界与回环交给 PageFocusEdges：
-                                        // 无焦点 → 进一端；已在另一端 → 回环；中间行 → 交回 Compose 正常遍历。
+                                        // 上下键（2026-12-01 真分页语义）：
+                                        // 无焦点：DOWN→本页首行、UP→**末页**末行；
+                                        // 末行 DOWN / 首行 UP：跨页并聚焦新页对应端，没有别的页就整列表回环；
+                                        // 中间行由 PageFocusEdges 页内遍历（禁用行、当前视口外的行自动跳过）。
                                         // 回报由聚焦节点自身同步给出（onFocusEvent），不再依赖「有没有人聚焦」
                                         // 这种滞后的间接判断——第一版那么写在高级页里会让 DOWN 在
                                         // 「第一条」和「无焦点」之间来回摆。
                                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (event.nativeKeyEvent.keyCode) {
-                                            android.view.KeyEvent.KEYCODE_DPAD_UP -> pageEdges.onUp()
-                                            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> pageEdges.onDown()
+                                            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                if (pageEdges.isEmpty()) return@onPreviewKeyEvent false
+                                                if (pageEdges.focusedIsLast()) {
+                                                    focusOnNewPage(
+                                                        first = true,
+                                                        pageChanged = goToPage(
+                                                            if (currentPage < pageCount - 1) currentPage + 1 else 0
+                                                        )
+                                                    )
+                                                    true
+                                                } else pageEdges.onDown()
+                                            }
+                                            android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                                                if (pageEdges.isEmpty()) return@onPreviewKeyEvent false
+                                                if (pageEdges.focusedIndex < 0) {
+                                                    if (currentPage == pageCount - 1) pageEdges.onUp()
+                                                    else {
+                                                        focusOnNewPage(first = false, pageChanged = goToPage(pageCount - 1))
+                                                        true
+                                                    }
+                                                } else if (pageEdges.focusedIsFirst()) {
+                                                    focusOnNewPage(
+                                                        first = false,
+                                                        pageChanged = goToPage(
+                                                            if (currentPage > 0) currentPage - 1 else pageCount - 1
+                                                        )
+                                                    )
+                                                    true
+                                                } else pageEdges.onUp()
+                                            }
                                             else -> false
                                         }
                                     }
@@ -696,7 +735,6 @@ class SettingsFragment : Fragment() {
     private fun SettingsHomeContent(fontSize: TextUnit) {
         val titleFontSize = if (fontSize.isSpecified) (fontSize.value * 1.5).sp else fontSize
         val privateSpaceManager = remember { ProfileManager(requireContext()) }
-        Column(modifier = Modifier.fillMaxWidth()) {
             SettingsHomeItem(
                 title = stringResource(R.string.settings_home_title),
                 imageVector = Icons.Rounded.Widgets,
@@ -811,7 +849,6 @@ class SettingsFragment : Fragment() {
                 onClick = { navigateTo(SettingsRoute.Support) },
             )
             Spacer(modifier = Modifier.height(16.dp))
-        }
     }
 
     // ==================================================================
@@ -823,7 +860,6 @@ class SettingsFragment : Fragment() {
         val titleFontSize = if (fontSize.isSpecified) (fontSize.value * 1.5).sp else fontSize
         val context = androidx.compose.ui.platform.LocalContext.current
 
-        Column(modifier = Modifier.fillMaxSize()) {
             SettingsTitle(text = stringResource(R.string.community), fontSize = titleFontSize)
             SettingsHomeItem(
                 title = stringResource(R.string.report_issues),
@@ -898,7 +934,6 @@ class SettingsFragment : Fragment() {
                     try { context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/gezimos/inkOS".toUri())) } catch (_: Exception) {}
                 }
             )
-        }
     }
 
     /**
@@ -965,7 +1000,6 @@ class SettingsFragment : Fragment() {
         val supportsFullRefresh = remember { EinkCapabilities.supportsSystemFullRefresh }
         val supportsPageTurnAnimation = remember { EinkCapabilities.supportsPageTurnAnimation }
         val supportsSmartRefreshMode = remember { EinkCapabilities.supportsSmartRefreshMode }
-        Column(modifier = Modifier.fillMaxSize()) {
             if (isMuditaDevice) {
                 SettingsTitle(text = stringResource(R.string.eink_auto_mode), fontSize = titleFontSize)
                 SettingsSelect(
@@ -1118,7 +1152,6 @@ class SettingsFragment : Fragment() {
                     )
                 }
             )
-        }
     }
 
     // ==================================================================
@@ -1134,7 +1167,6 @@ class SettingsFragment : Fragment() {
             R.string.advanced_settings_change_default_launcher
         }
         val uiState by viewModel.homeUiState.collectAsState()
-        Column(modifier = Modifier.fillMaxWidth()) {
             SettingsSwitch(
                 text = stringResource(R.string.lock_home_apps), fontSize = titleFontSize,
                 description = stringResource(R.string.desc_lock_home_apps),
@@ -1199,7 +1231,6 @@ class SettingsFragment : Fragment() {
                 titleFontSize = titleFontSize,
                 onClick = { exitLauncher() }
             )
-        }
     }
 
     /**
@@ -1270,7 +1301,6 @@ class SettingsFragment : Fragment() {
             stringResource(R.string.left), stringResource(R.string.center), stringResource(R.string.right)
         )
 
-        Column(modifier = Modifier.fillMaxWidth()) {
             SettingsTitle(text = stringResource(R.string.layout_positioning), fontSize = titleFontSize)
             SettingsSelect(
                 title = stringResource(R.string.app_padding_size), option = homeUiState.textPaddingSize.toString(), fontSize = titleFontSize,
@@ -1744,7 +1774,6 @@ class SettingsFragment : Fragment() {
             SettingsSwitch(text = stringResource(R.string.extend_home_apps_area), fontSize = titleFontSize,
                 description = stringResource(R.string.desc_extend_area),
                 defaultState = homeUiState.extendHomeAppsArea, onCheckedChange = { viewModel.setExtendHomeAppsArea(it) })
-        }
     }
 
     // ==================================================================
@@ -1761,7 +1790,6 @@ class SettingsFragment : Fragment() {
             stringResource(R.string.left), stringResource(R.string.center), stringResource(R.string.right)
         )
 
-        Column {
             SettingsSelect(
                 title = stringResource(R.string.app_drawer),
                 option = if (drawerState.appList.isEmpty()) stringResource(R.string.text_none) else stringResource(R.string.settings_apps_count_fmt, drawerState.appList.size),
@@ -1970,7 +1998,6 @@ class SettingsFragment : Fragment() {
                     }
                 )
             }
-        }
     }
 
     // ==================================================================
@@ -1987,7 +2014,6 @@ class SettingsFragment : Fragment() {
 
         Constants.updateMaxHomePages(requireContext())
         SettingsTheme(isDarkParam) {
-            Column(modifier = Modifier.fillMaxSize()) {
                 SettingsTitle(text = stringResource(R.string.visibility_display), fontSize = titleFontSize)
 
                 // UI Scale
@@ -2276,7 +2302,6 @@ class SettingsFragment : Fragment() {
                     onCheckedChange = { checked -> viewModel.setShowStatusBar(checked); if (checked) showStatusBar(requireActivity()) else hideStatusBar(requireActivity()) })
                 SettingsSwitch(text = stringResource(R.string.show_navigation_bar), fontSize = titleFontSize, description = stringResource(R.string.desc_navigation_bar), defaultState = uiState.showNavigationBar,
                     onCheckedChange = { checked -> viewModel.setShowNavigationBar(checked); if (checked) showNavigationBar(requireActivity()) else hideNavigationBar(requireActivity()) })
-            }
         }
     }
 
@@ -2418,7 +2443,6 @@ class SettingsFragment : Fragment() {
         val appLabelSwipeUpAction = getOpenAppLabel(prefs.appSwipeUp.activityLabel)
         val appLabelSwipeDownAction = getOpenAppLabel(prefs.appSwipeDown.activityLabel)
 
-        Column(modifier = Modifier.fillMaxSize()) {
             SettingsTitle(text = stringResource(R.string.tap_click_actions), fontSize = titleFontSize)
             SettingsSelect(
                 title = "${stringResource(R.string.double_tap)} (2)",
@@ -2541,7 +2565,6 @@ class SettingsFragment : Fragment() {
                 description = stringResource(R.string.desc_edge_swipe),
                 defaultState = uiState.edgeSwipeBackEnabled, onCheckedChange = { viewModel.setEdgeSwipeBackEnabled(it) })
             Spacer(modifier = Modifier.height(24.dp))
-        }
     }
 
     // ==================================================================
@@ -2561,7 +2584,6 @@ class SettingsFragment : Fragment() {
         var notificationsTextSize by remember { mutableStateOf(prefs.notificationsTextSize) }
         val appNameMode = when { homeUiState.allCapsApps -> 2; homeUiState.smallCapsApps -> 1; else -> 0 }
 
-        Column(modifier = Modifier.fillMaxWidth()) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SettingsTitle(text = stringResource(R.string.universal_custom_font), fontSize = titleFontSize, modifier = Modifier.weight(1f))
                 Text(
@@ -2693,7 +2715,6 @@ class SettingsFragment : Fragment() {
                 description = stringResource(R.string.desc_noti_body_size),
                 onClick = { dialogBuilder.showSliderDialog(requireContext(), getString(R.string.body_text_size), Constants.MIN_LABEL_NOTIFICATION_TEXT_SIZE, Constants.MAX_LABEL_NOTIFICATION_TEXT_SIZE, notificationsTextSize) { newSize -> viewModel.setNotificationsTextSize(newSize); notificationsTextSize = newSize } })
             Spacer(modifier = Modifier.height(24.dp))
-        }
     }
 
     // --- Font helpers ---
@@ -2873,7 +2894,6 @@ class SettingsFragment : Fragment() {
             } else { openNotificationListenerSettings() }
         }
 
-        Column(modifier = Modifier.fillMaxWidth()) {
             SettingsSwitch(text = stringResource(R.string.push_notifications), fontSize = titleFontSize,
                 description = stringResource(R.string.desc_noti_access),
                 defaultState = pushNotificationsEnabled, onCheckedChange = { onPushNotificationsToggle(it) })
@@ -2977,7 +2997,6 @@ class SettingsFragment : Fragment() {
                 defaultState = uiState.hideUndeletableSystemNotifications,
                 onCheckedChange = { viewModel.setHideUndeletableSystemNotifications(it) },
                 enabled = pushNotificationsEnabled)
-        }
     }
 
     private fun showAppAllowlistDialog(title: String, initialSelected: Set<String>, onConfirm: (Set<String>) -> Unit) {

@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +107,38 @@ object SettingsComposable {
                         topLeft = topLeft,
                         size = Size(drawW, drawH),
                         cornerRadius = cornerRadius
+                    )
+                }
+            }
+    }
+
+    /**
+     * 贴文字的行焦点岛——主页收藏、应用抽屉、小部件选择器、编辑面板和设置页行的同一套做法
+     * （长期决策，见 docs/testing-playbook.md 与记忆「贴文字的焦点块不用 pillHighlight」）：
+     * 岛画在行内容节点自己身上——高度 = 该节点实测高度，**不写任何高度常量**；
+     * 左右各扩 8.dp；圆角走 ShapeHelper.getCornerRadius(textIslandsShape, …)。
+     * 别改回整行 pillHighlight：它的 outerVertical 扩展把岛在上下方向撑出 20dp，
+     * 墨水屏上观感就是「药丸太胖」，顶行还会被视口上沿裁掉（2026-12-01 Merc 反馈）。
+     */
+    @Composable
+    fun Modifier.rowFocusIsland(active: Boolean): Modifier {
+        val textColor = Theme.colors.text
+        val density = LocalDensity.current
+        val shape = LocalPrefs.current?.textIslandsShape ?: 0
+        return this
+            .graphicsLayer(clip = false)
+            .drawBehind {
+                if (active) {
+                    val pad = with(density) { 8.dp.toPx() }
+                    drawRoundRect(
+                        color = textColor,
+                        topLeft = Offset(-pad, 0f),
+                        size = Size(size.width + pad * 2f, size.height),
+                        cornerRadius = ShapeHelper.getCornerRadius(
+                            textIslandsShape = shape,
+                            height = size.height,
+                            density = density
+                        )
                     )
                 }
             }
@@ -358,7 +391,6 @@ object SettingsComposable {
         fillWidth: Boolean = true,
         horizontalPadding: Dp = SettingsTheme.color.horizontalPadding,
         verticalPadding: Dp = 10.dp.scaled(rememberScreenScale()),
-        focusVerticalPadding: Dp = 12.dp.scaled(rememberScreenScale()),
         iconPadding: Dp = 0.dp
     ) {
         val interactionSource = remember { MutableInteractionSource() }
@@ -373,7 +405,7 @@ object SettingsComposable {
                 .padding(horizontal = horizontalPadding)
                 .padding(vertical = verticalPadding)
                 .pageEdge()   // 登记进本页焦点边界：上下键的首尾回环靠它，回报由同一节点同步给出
-                .pillHighlight(isHighlighted, 6.dp, prefTextColor, outerVertical = focusVerticalPadding)
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     onClick = {
                         try { VibrationHelper.trigger(VibrationHelper.Effect.CLICK) } catch (_: Exception) {}
@@ -463,6 +495,8 @@ object SettingsComposable {
         Row(
             modifier = modifier
                 .fillMaxWidth()
+                // PagedColumn 靠这个标记把标题和紧随的第一行绑成整体，页尾不留孤立标题
+                .layoutId(SettingsSectionHeaderId)
                 .padding(vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -609,7 +643,7 @@ object SettingsComposable {
                 .padding(horizontal = horizontalPadding)
                 .padding(vertical = verticalPadding)
                 .pageEdge(canFocus = enabled)   // 禁用行不参与上下键遍历，否则焦点会停在灰行上
-                .pillHighlight(isHighlighted, 6.dp, prefTextColor)
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     enabled = enabled,
                     onClick = {
@@ -677,7 +711,7 @@ object SettingsComposable {
                 .padding(horizontal = horizontalPadding)
                 .padding(vertical = verticalPadding)
                 .pageEdge(canFocus = enabled)   // 禁用行不参与上下键遍历，否则焦点会停在灰行上
-                .pillHighlight(isHighlighted, 6.dp, prefTextColor)
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     enabled = enabled,
                     onClick = {
@@ -751,7 +785,7 @@ object SettingsComposable {
                 .padding(horizontal = horizontalPadding)
                 .padding(vertical = verticalPadding)
                 .pageEdge()   // 登记进本页焦点边界：上下键的首尾回环靠它，回报由同一节点同步给出
-                .pillHighlight(isHighlighted, 6.dp, prefTextColor)
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     onClick = {},
                     interactionSource = interactionSource,
@@ -841,7 +875,7 @@ object SettingsComposable {
                 .padding(horizontal = horizontalPadding)
                 .padding(vertical = verticalPadding)
                 .pageEdge(canFocus = enabled)   // 禁用行不参与上下键遍历，否则焦点会停在灰行上
-                .pillHighlight(isHighlighted, 6.dp, prefTextColor)
+                .rowFocusIsland(isHighlighted)
                 .clickable(
                     enabled = enabled,
                     onClick = {

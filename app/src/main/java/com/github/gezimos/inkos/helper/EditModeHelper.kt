@@ -85,6 +85,7 @@ import com.github.gezimos.inkos.style.Theme
 import com.github.gezimos.inkos.style.rememberScreenScale
 import com.github.gezimos.inkos.style.scaled
 import com.github.gezimos.inkos.ui.compose.SettingsComposable
+import com.github.gezimos.inkos.ui.compose.SettingsComposable.rowFocusIsland
 import com.github.gezimos.inkos.ui.dialogs.ComposeBottomSheetHost
 import com.github.gezimos.inkos.ui.dialogs.SheetPanelDescription
 import com.github.gezimos.inkos.ui.dialogs.SheetPanelTitle
@@ -2593,37 +2594,8 @@ fun showBackgroundSettings(context: Context, fragment: Fragment, prefs: Prefs, i
         )
     }
 
-    /**
-     * 编辑面板行的焦点岛，照主页收藏/应用抽屉/小部件选择器行的同一套做法
-     * （长期决策，见 docs/testing-playbook.md 与记忆「贴文字的焦点块不用 pillHighlight」）：
-     * 岛画在行内容节点自己身上——高度 = 该节点实测高度，**不写任何高度常量**；
-     * 左右各扩 8.dp；圆角走 ShapeHelper.getCornerRadius(textIslandsShape, …)。
-     * 别改回整行 pillHighlight：它的 outerVertical 扩展把岛在上下方向撑出 20dp，
-     * 墨水屏上观感就是「药丸太胖」（2026-12-01 Merc 反馈）。
-     */
-    @Composable
-    private fun Modifier.rowFocusIsland(active: Boolean): Modifier {
-        val textColor = Theme.colors.text
-        val density = LocalDensity.current
-        val shape = LocalPrefs.current?.textIslandsShape ?: 0
-        return this
-            .graphicsLayer(clip = false)
-            .drawBehind {
-                if (active) {
-                    val pad = with(density) { 8.dp.toPx() }
-                    drawRoundRect(
-                        color = textColor,
-                        topLeft = Offset(-pad, 0f),
-                        size = Size(size.width + pad * 2f, size.height),
-                        cornerRadius = ShapeHelper.getCornerRadius(
-                            textIslandsShape = shape,
-                            height = size.height,
-                            density = density
-                        )
-                    )
-                }
-            }
-    }
+    // 行焦点岛统一用 SettingsComposable.rowFocusIsland（贴文字、零高度常量），
+    // 这里不再自备实现——上一版复制了一份，改规则时两处会漂移。
 
     @Composable
     private fun SettingRow(label: String, value: String, onClick: () -> Unit) {

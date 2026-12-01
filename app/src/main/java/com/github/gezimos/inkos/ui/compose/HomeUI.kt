@@ -4743,7 +4743,6 @@ fun QuickMenuSheet(
             iconPadding = 2.dp,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 onInkOSSettings()
                 onDismiss()
@@ -4756,7 +4755,6 @@ fun QuickMenuSheet(
             imageVector = Icons.Rounded.FormatSize,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 onEditMode()
                 onDismiss()
@@ -4769,7 +4767,6 @@ fun QuickMenuSheet(
             imageVector = Icons.Rounded.Star,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 onEditFavorites()
                 onDismiss()
@@ -4782,7 +4779,6 @@ fun QuickMenuSheet(
             imageVector = Icons.Rounded.Palette,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 onLookFeel()
                 onDismiss()
@@ -4795,7 +4791,6 @@ fun QuickMenuSheet(
             imageVector = Icons.Rounded.Info,
             horizontalPadding = 0.dp,
             verticalPadding = 8.dp,
-            focusVerticalPadding = 16.dp,
             onClick = {
                 onAbout()
                 onDismiss()

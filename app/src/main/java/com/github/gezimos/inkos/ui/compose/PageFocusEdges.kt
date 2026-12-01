@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
  * 一页列表的「焦点边界」登记表，并负责上下键的**循环遍历**。
@@ -28,6 +30,12 @@ import androidx.compose.ui.focus.onFocusEvent
  * 实测不可靠：高级页里 DOWN 会在「第一条」和「无焦点」之间来回摆，UP 则一次跳到最后一条
  * ——因为回报既滞后又依赖调用方传对值。现在改成在**挂 focusRequester 的同一个节点**上用
  * [onFocusEvent] 同步回报，调用方不需要也不能再传状态进来。
+ *
+ * 设置页换成 [PagedColumn] 真分页后（2026-12-01），页外的行**仍然被测量、仍然可聚焦**，
+ * 只是被放到视口上方极远处；遍历集合按几何过滤，焦点永远走不到看不见的行上
+ * （判据为什么用几何而不是「有没有被 place」，写在 steppable 的注释里）。
+ * 「当前页末行按 DOWN → 下一页首行」这类跨页语义由调用方（SettingsFragment）负责，
+ * 本表只管当前可见这些行的顺序与回环。
  */
 class PageFocusEdges {
 
@@ -35,6 +43,13 @@ class PageFocusEdges {
     inner class Entry internal constructor(internal val requester: FocusRequester) {
         internal var focused = false
         internal var alive = true
+
+        /**
+         * 行节点自己的布局坐标（活视图，不是快照）。
+         * PagedColumn 每轮都会 place **所有**项（页外的放到视口极上方），所以这里的坐标
+         * 每一轮都是新鲜值，可以直接拿来做几何判断，不会读到上一轮的残留位置。
+         */
+        internal var coordinates: LayoutCoordinates? = null
 
         /**
          * 这一行当下值不值得被聚焦。禁用行在 Compose 里**仍然是可聚焦节点**
@@ -49,7 +64,48 @@ class PageFocusEdges {
 
     private val aliveEntries: List<Entry> get() = entries.filter { it.alive }
 
-    private val steppable: List<Entry> get() = aliveEntries.filter { it.canFocus }
+    /**
+     * 视口（设置页正文那个 fillMaxSize 容器）的坐标，由宿主注入。
+     * 没注入（sheet 等复用行组件但不分页的界面）就不做几何过滤，保持原行为。
+     */
+    var viewport: LayoutCoordinates? = null
+
+    /**
+     * 真正参与上下键遍历的行：存活、可聚焦、**且当前落在视口里**。
+     *
+     * 为什么必须过滤（2026-12-01 Merc 报「切页后焦点岛迟迟不出现、连按很多次才亮」）：
+     * PagedColumn 整棵测量，页外的行仍然可聚焦，`requestFocus()` 会当场成功——
+     * 焦点落到看不见的行上，岛不画、按 CENTER 却激活了它。
+     * 判据用几何而不是「有没有被 place」：Compose 不重置未放置节点的坐标，
+     * 那种探测会退化成「这行曾经被放置过吗」，走过一遍所有页后所有行都算可达。
+     * PagedColumn 因此每轮把页外项也 place 到视口极上方，坐标永远是新鲜的。
+     */
+    private val steppable: List<Entry> get() =
+        aliveEntries.filter { it.canFocus && it.isOnScreenNow() }
+
+    private fun Entry.isOnScreenNow(): Boolean {
+        val c = coordinates ?: return false
+        val v = viewport ?: return true
+        // 1.10.4 的 LayoutCoordinates 没有 boundsIn(ancestor)，只有 localBoundingBoxOf。
+        val box = runCatching { v.localBoundingBoxOf(c) }.getOrNull() ?: return false
+        // 判「与视口有交集」，不是「完全包含」：单项比视口高时它会独占一页并被裁切，
+        // 但用户看得见它、也必须能聚焦它（见 ui-scroll-vs-paged.md 的物理下限那条）。
+        val height = v.size.height.toFloat()
+        return box.top < height && box.bottom > 0f
+    }
+
+    /**
+     * 当前「可见行」集合的指纹。切页之后，新页要等**布局跑完**才会替换可见集合——
+     * 在指纹还没变的时刻调用 [focusFirst]，聚焦的是马上就不显示的旧页行，
+     * 于是「页面切过去了、焦点岛迟迟不出现」。调用方用它来判断新页是否真的落位。
+     */
+    fun placedSignature(): String {
+        val s = steppable
+        return "${s.size}:${System.identityHashCode(s.firstOrNull())}:${System.identityHashCode(s.lastOrNull())}"
+    }
+
+    /** 本页当前没有任何可走位（组合还没落位，或全是禁用行）。 */
+    fun isEmpty(): Boolean = steppable.isEmpty()
 
     fun register(requester: FocusRequester): Entry {
         val e = Entry(requester)
@@ -78,6 +134,15 @@ class PageFocusEdges {
     /** 当前被聚焦的是第几条（-1 = 本页没有任何一条持有焦点）。 */
     val focusedIndex: Int
         get() = steppable.indexOfFirst { it.focused }
+
+    /** 焦点是否在当前页第一条上（调用方据此决定「翻页再继续走」还是「页内走一步」）。 */
+    fun focusedIsFirst(): Boolean = focusedIndex == 0
+
+    /** 焦点是否在当前页最后一条上。无人聚焦时返回 false（那是「进第一条」的语义）。 */
+    fun focusedIsLast(): Boolean {
+        val i = focusedIndex
+        return i >= 0 && i == steppable.size - 1
+    }
 
     /**
      * 从 [from] 开始沿 [step] 方向找下一个可聚焦条目，找不到就绕到另一端再找一遍。
@@ -139,6 +204,9 @@ val LocalPageFocusEdges = compositionLocalOf<PageFocusEdges?> { null }
  * 所以只能在行内部挂；回报也挂在同一节点上，这样「谁被聚焦」由 Compose 直接告诉我们，
  * 不再靠调用方传状态（第一版那么做，回报滞后且容易传错，见类注释）。
  *
+ * `onGloballyPositioned` 存的是节点的**活坐标**，供 [PageFocusEdges] 做「这行在当前视口里吗」
+ * 的几何判断——分页容器里页外的行依然可聚焦，不过滤就会把焦点交给看不见的行。
+ *
  * @param canFocus 这一行当下是否应该被聚焦（禁用行传 false，遍历会跳过它）
  */
 @Composable
@@ -153,6 +221,7 @@ fun Modifier.pageEdge(canFocus: Boolean = true): Modifier {
         edges.setCanFocus(entry, canFocus)
     }
     return this
+        .onGloballyPositioned { entry.coordinates = it }
         .focusRequester(requester)
         .onFocusEvent { state -> edges.setFocused(entry, state.isFocused) }
 }
