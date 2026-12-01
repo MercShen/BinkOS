@@ -201,7 +201,11 @@ fun AZSidebar(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     letters.forEachIndexed { idx, ch ->
-                        val isActive = idx == selectedIdx && !isPrivateSpaceActive
+                        // 只有**焦点真的落在索引栏上**（调用方传了 dpadSelectedIndex）才画激活块。
+                        // 以前用 selectedIdx 判断，而它在无焦点时会回退到 internalSelectedIdx
+                        // （初始 0 = 第一个字母），于是刚进抽屉索引栏就已经亮着一块，按右进入索引
+                        // 反而看不出任何变化（2026-12-01 Merc 反馈）。
+                        val isActive = dpadSelectedIndex != null && idx == selectedIdx && !isPrivateSpaceActive
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
