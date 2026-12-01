@@ -285,8 +285,11 @@ class AppsFragment : Fragment() {
                 val drawerScreenScale = rememberScreenScale()
                 val iconSizePx = remember(appsDrawer.appDrawerSize, iconFontFamily, iconTextMeasurer, drawerScreenScale) {
                     try {
+                        // 必须和 AppsUI 里算 iconHeight 的基准一模一样（同一串 "Ag中"、同一个字体），
+                        // 否则分页行高估小 → 多算一行 → 每页最后一项被裁掉（2026-12-01 实测：
+                        // 原来这里用 "Ag"，比 "Ag中" 矮，再乘 0.95 又多估小 5%）。
                         iconTextMeasurer.measure(
-                            text = AnnotatedString("Ag"),
+                            text = AnnotatedString("Ag中"),
                             style = TextStyle(fontSize = appsDrawer.appDrawerSize.sp.scaled(drawerScreenScale), fontFamily = iconFontFamily)
                         ).size.height.coerceAtLeast(1)
                     } catch (_: Exception) {
@@ -294,13 +297,17 @@ class AppsFragment : Fragment() {
                     }
                 }
 
-                if (cachedAppsPerPage == null) {
+                // 总是按当前容器与行高重算；缓存只用于首帧预填（见上面的 cachedAppsPerPage 分支）。
+                // 以前这里是「有缓存就不再算」，于是持久化的旧值（来自别的字号或旧的行高公式）
+                // 会一直生效——每页多算一行、最后一项被裁掉，且改字号也不会纠正（2026-12-01 实测）。
+                run {
                     val gapPx = remember(appsDrawer.appDrawerGap, density) {
                         try { with(density) { appsDrawer.appDrawerGap.dp.roundToPx() } } catch (_: Exception) { 0 }
                     }.coerceAtLeast(0)
                     val rowTextHeightPx = iconSizePx
                     val rowHeightPx = remember(rowTextHeightPx, gapPx) {
-                        ((rowTextHeightPx * 0.95f) + (gapPx * 2)).toInt().coerceAtLeast(1)
+                        // 行高 = 图标高度 + 上下 gap，和 AppsUI 的 rowHeightPx 同一个式子，不再打折。
+                        (rowTextHeightPx + (gapPx * 2)).toInt().coerceAtLeast(1)
                     }
                     val headerRows = remember(appsDrawer.appDrawerSearchEnabled, state.searchEnabled, state.isHiddenAppsMode, flag) {
                         var rows = 0
