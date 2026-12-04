@@ -137,7 +137,7 @@ fun showShortSwipeZoneEditor(context: Context, prefs: Prefs, onUpdate: () -> Uni
     overlay.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
     overlay.requestFocus()
 
-    // 拖动手柄需要跟手：开着「交互时极速刷新」时切到极速波形，关闭时回到 Regal。
+    // 拖动手柄需要跟手：开着「交互时极速刷新」时切到极速波形，退出时还回开启前记住的波形。
     com.github.gezimos.inkos.helper.EinkInteractionMode.begin(TOKEN_ZONE_EDITOR)
 
     // 返回键也能退出编辑

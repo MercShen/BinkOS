@@ -1778,8 +1778,9 @@ var pageIndicatorMargin: Int
         set(value) = prefs.edit { putInt(EINK_PAGE_TURN_ANIMATION_STYLE, value.coerceIn(0, 1)) }
 
     /**
-     * 交互界面（编辑模式 / 短滑区域编辑器 / 底部面板）临时切「极速」刷新波形，
-     * 退出后回到 Regal。Regal 才能看到翻页动画，所以只在拖动/滚动时才放弃它。
+     * 交互界面（编辑模式 / 短滑区域编辑器）临时切「极速」刷新波形。
+     * 退出时把开启前记住的原波形还回去（见 [smartRefreshModeBefore]）；读不到就不写。
+     * 底部面板不参与：面板多是点击型列表，切一次波形就是一次厂商策略 apply（观感一次全刷）。
      */
     var einkInteractionFastMode: Boolean
         get() = prefs.getBoolean(EINK_INTERACTION_FAST_MODE, false)
